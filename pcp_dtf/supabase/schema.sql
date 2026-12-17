@@ -5,7 +5,7 @@
 -- Quem pode o quê:
 --   * sócios (perfis.papel = 'socio'): tudo;
 --   * operador: lê e grava a produção (pedidos, operações, estoque, marcos);
---     só lê máquinas, etapas, turno e operadores; NÃO vê clientes, datas comerciais nem o financeiro.
+--     só lê máquinas, etapas, turno e operadores; NÃO vê produtos (têm preço), clientes, datas comerciais nem o financeiro.
 
 -- ------------------------------------------------------------------ perfis
 create table if not exists public.perfis (
@@ -33,7 +33,7 @@ declare
   t text;
   producao text[] := array['pedidos', 'ops', 'itens_estoque', 'movimentos', 'marcos'];
   cadastro text[] := array['config', 'operadores', 'maquinas', 'etapas'];
-  restritas text[] := array['clientes', 'datas_comerciais', 'fin_despesas', 'fin_vendas', 'fin_custos', 'fin_config'];
+  restritas text[] := array['produtos', 'clientes', 'datas_comerciais', 'fin_despesas', 'fin_vendas', 'fin_custos', 'fin_config'];
 begin
   foreach t in array producao || cadastro || restritas loop
     execute format('create table if not exists public.%I (

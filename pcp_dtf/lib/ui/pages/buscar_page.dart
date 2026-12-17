@@ -121,6 +121,7 @@ Future<void> abrirFicha(BuildContext context, AppState s, String id) => abrirPai
           for (final a in p.aplicacoes) Text('• ${a.local.isEmpty ? 'Estampa' : a.local}: ${nf(a.larguraCm)} × ${nf(a.alturaCm)} cm'),
           Text('Prazo: ${dmYmd(p.prazo)}${p.liberadoEm != null ? ' · liberado para produzir em ${dmYmd(p.liberadoEm)}' : ''}'),
           Text('Criado em ${dmhm(p.criadoEm)}${p.concluidoEm != null ? ' · pronto em ${dmhm(p.concluidoEm)}' : ''}'),
+          if (st.produto(p.produtoId) case final pr?) Text('Produto: ${pr.nome}'),
           if (st.socio && cli != null) Text('Cliente: ${cli.nomeExibicao}${cli.contatoNome.isNotEmpty ? ' (falar com ${cli.contatoNome})' : ''}'),
           if (p.obs.isNotEmpty) Text('Obs.: ${p.obs}'),
         ]),

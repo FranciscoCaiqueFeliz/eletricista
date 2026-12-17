@@ -393,7 +393,14 @@ Future<void> abrirVenda(BuildContext context, AppState s, String pedidoId) {
   final v = orig != null ? FinVenda.fromJson(orig.toJson()) : FinVenda(id: pedidoId);
   final f = finCtx(s);
   final c = calcular(f, p);
-  if (orig == null && c.precoUnit != null) v.precoUnit = r2(c.precoUnit!);
+  final prod = s.produto(p.produtoId);
+  if (orig == null) {
+    if (prod != null && prod.precoPara(p.pecas) > 0) {
+      v.precoUnit = prod.precoPara(p.pecas);
+    } else if (c.precoUnit != null) {
+      v.precoUnit = r2(c.precoUnit!);
+    }
+  }
   return abrirPainel(context, (ctx) => StatefulBuilder(builder: (ctx, set) {
         final receita = max(0.0, v.precoUnit * p.pecas - v.desconto);
         final r = comPreco(c, receita, f.pr, cartaoDe(v));

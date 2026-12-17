@@ -5,6 +5,7 @@ App de planejamento e controle da produção de uma estamparia DTF, para **celul
 - **Programação por máquina** com gráfico **Gantt** (1 operador, Epson L1800, 2 prensas): programa sozinho e deixa arrastar barras para mudar horário ou máquina (no celular: segure e arraste).
 - **Pedidos**, **tempos editáveis** por etapa e por máquina, turno e pausas.
 - **Estoque** (estampas prontas, camisetas, bonés, insumos): entradas, saídas, ajustes, reservas por pedido e baixa automática ao concluir.
+- **Produtos**: catálogo do que vocês vendem (peça base do estoque, estampas, etapas, preço e preço para 50+ peças, custo e sobra por peça). No pedido, escolher o produto já preenche tudo e o preço de venda.
 - **Clientes** PF/PJ com CPF/CNPJ validados (inclui CNPJ com letras), razão social, contato, WhatsApp e aniversário.
 - **WIP** (onde cada pedido está e qual é o gargalo) e **busca de produções**.
 - **Calendário de prazos e marcos**: prazo, fim de cada máquina, envio ao transporte e entrega.
@@ -48,7 +49,7 @@ O que cada um vê:
 | | Sócios | Operador |
 |---|---|---|
 | Hoje, Programação, Calendário, WIP, Buscar, Estoque | ✔ | ✔ |
-| Pedidos, Clientes, Datas comemorativas, Financeiro, Máquinas e tempos | ✔ | — |
+| Pedidos, Produtos, Clientes, Datas comemorativas, Financeiro, Máquinas e tempos | ✔ | — |
 
 O bloqueio vale no próprio banco (RLS): mesmo que alguém tente ler as tabelas direto, o operador não recebe clientes, datas comerciais nem dados financeiros. O preço de venda fica numa tabela separada (`fin_vendas`) por isso.
 

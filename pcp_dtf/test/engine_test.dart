@@ -96,4 +96,19 @@ void main() {
     expect(o.falta, greaterThan(0));
     expect(investimentoPago(f, '2027-02'), 6000); // 4 parcelas de 3.000 a partir de jan/27
   });
+
+  test('produto preenche o pedido e troca a peça base', () {
+    final camiseta = Produto(id: 'a', nome: 'Camiseta', pecaItemId: 'cam', aplicacoes: [Aplicacao('Frente', 10, 10)], precoVenda: 40, precoVenda50: 35);
+    final bone = Produto(id: 'b', nome: 'Boné', pecaItemId: 'bone', aplicacoes: [Aplicacao('Frente', 10, 6)], etapasPuladas: ['prensagem']);
+    final p = Pedido(id: 'p', codigo: 'P-1', cliente: 'x', pecas: 20, criadoEm: 0, materiais: [MaterialPedido('filme', 2)]);
+    camiseta.aplicarEm(p);
+    expect(p.descricao, 'Camiseta');
+    expect(p.materiais.map((m) => m.itemId), ['cam', 'filme']);
+    bone.aplicarEm(p, camiseta);
+    expect(p.descricao, 'Boné');
+    expect(p.materiais.map((m) => m.itemId), ['bone', 'filme']);
+    expect(p.etapasPuladas, ['prensagem']);
+    expect(camiseta.precoPara(49), 40);
+    expect(camiseta.precoPara(50), 35);
+  });
 }

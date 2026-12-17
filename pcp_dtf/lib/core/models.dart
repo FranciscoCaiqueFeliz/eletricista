@@ -229,7 +229,7 @@ class Pedido implements Doc {
   @override
   final String id;
   String codigo, cliente, descricao, obs, status;
-  String? clienteId, prazo, liberadoEm;
+  String? clienteId, prazo, liberadoEm, produtoId;
   int pecas, prioridade, criadoEm;
   int? concluidoEm;
   List<Aplicacao> aplicacoes;
@@ -241,6 +241,7 @@ class Pedido implements Doc {
     required this.codigo,
     this.cliente = '',
     this.clienteId,
+    this.produtoId,
     this.descricao = '',
     this.pecas = 10,
     List<Aplicacao>? aplicacoes,
@@ -264,6 +265,7 @@ class Pedido implements Doc {
         codigo: toS(j['codigo']),
         cliente: toS(j['cliente']),
         clienteId: toSn(j['clienteId']),
+        produtoId: toSn(j['produtoId']),
         descricao: toS(j['descricao']),
         pecas: toI(j['pecas']),
         aplicacoes: toListMap(j['aplicacoes']).map(Aplicacao.fromJson).toList(),
@@ -284,6 +286,7 @@ class Pedido implements Doc {
         'codigo': codigo,
         'cliente': cliente,
         'clienteId': clienteId,
+        'produtoId': produtoId,
         'descricao': descricao,
         'pecas': pecas,
         'aplicacoes': aplicacoes.map((a) => a.toJson()).toList(),
@@ -299,6 +302,87 @@ class Pedido implements Doc {
         'concluidoEm': concluidoEm,
       };
   Pedido copy() => Pedido.fromJson(toJson());
+}
+
+// ---------------------------------------------------------------- produtos
+const kCatProduto = {
+  'camiseta': 'Camiseta',
+  'regata': 'Regata',
+  'moletom': 'Moletom',
+  'polo': 'Polo',
+  'bone': 'Boné',
+  'caneca': 'Caneca / xícara',
+  'ecobag': 'Ecobag / sacola',
+  'avental': 'Avental',
+  'estampa': 'Só a estampa (transfer)',
+  'outro': 'Outro',
+};
+
+/// Produto que a estamparia vende: base + estampas padrão + preço. Preenche o pedido sozinho.
+class Produto implements Doc {
+  @override
+  final String id;
+  String nome, categoria, obs;
+  String? pecaItemId; // item do estoque usado como peça base (null = cliente traz ou não usa peça)
+  List<Aplicacao> aplicacoes;
+  List<String> etapasPuladas;
+  double precoVenda, precoVenda50; // por peça; 50+ peças (0 = igual)
+  bool ativo;
+  Produto({
+    required this.id,
+    required this.nome,
+    this.categoria = 'camiseta',
+    this.pecaItemId,
+    List<Aplicacao>? aplicacoes,
+    List<String>? etapasPuladas,
+    this.precoVenda = 0,
+    this.precoVenda50 = 0,
+    this.obs = '',
+    this.ativo = true,
+  })  : aplicacoes = aplicacoes ?? [],
+        etapasPuladas = etapasPuladas ?? [];
+  factory Produto.fromJson(Map<String, dynamic> j) => Produto(
+        id: toS(j['id']),
+        nome: toS(j['nome']),
+        categoria: toS(j['categoria'], 'camiseta'),
+        pecaItemId: toSn(j['pecaItemId']),
+        aplicacoes: toListMap(j['aplicacoes']).map(Aplicacao.fromJson).toList(),
+        etapasPuladas: (j['etapasPuladas'] is List ? j['etapasPuladas'] as List : const []).map((e) => e.toString()).toList(),
+        precoVenda: toD(j['precoVenda']),
+        precoVenda50: toD(j['precoVenda50']),
+        obs: toS(j['obs']),
+        ativo: j['ativo'] != false,
+      );
+  @override
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'nome': nome,
+        'categoria': categoria,
+        'pecaItemId': pecaItemId,
+        'aplicacoes': aplicacoes.map((a) => a.toJson()).toList(),
+        'etapasPuladas': etapasPuladas,
+        'precoVenda': precoVenda,
+        'precoVenda50': precoVenda50,
+        'obs': obs,
+        'ativo': ativo,
+      };
+  Produto copy() => Produto.fromJson(toJson());
+
+  /// Preço por peça para a quantidade (0 = sem preço cadastrado).
+  double precoPara(int pecas) => pecas >= 50 && precoVenda50 > 0 ? precoVenda50 : precoVenda;
+
+  /// Copia para o pedido: descrição, estampas, peça base do estoque e etapas puladas.
+  /// [anterior] = produto que estava no pedido antes (a peça base dele sai dos materiais).
+  void aplicarEm(Pedido p, [Produto? anterior]) {
+    p.produtoId = id;
+    if (p.descricao.trim().isEmpty || p.descricao == anterior?.nome) p.descricao = nome;
+    p.aplicacoes = aplicacoes.map((a) => Aplicacao(a.local, a.larguraCm, a.alturaCm)).toList();
+    p.etapasPuladas = [...etapasPuladas];
+    p.materiais = [
+      if (pecaItemId != null) MaterialPedido(pecaItemId!, p.pecas.toDouble()),
+      ...p.materiais.where((m) => m.itemId != pecaItemId && m.itemId != anterior?.pecaItemId),
+    ];
+  }
 }
 
 /// Operação = uma etapa de um pedido programada numa máquina (ou manual) num horário.

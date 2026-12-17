@@ -107,6 +107,8 @@ class AppState extends ChangeNotifier {
   List<Movimento> get movimentos => _lista(Col.movimentos, Movimento.fromJson);
   List<Marco> get marcos => _lista(Col.marcos, Marco.fromJson);
   List<Cliente> get clientes => _lista(Col.clientes, Cliente.fromJson);
+  List<Produto> get produtos => _lista(Col.produtos, Produto.fromJson)..sort((a, b) => semAcento(a.nome).compareTo(semAcento(b.nome)));
+  Produto? produto(String? id) => id == null ? null : produtos.where((x) => x.id == id).firstOrNull;
   List<DataComercial> get datasComerciais => _lista(Col.datasComerciais, DataComercial.fromJson);
   List<FinDespesa> get finDespesas => _lista(Col.finDespesas, FinDespesa.fromJson);
   List<FinVenda> get finVendas => _lista(Col.finVendas, FinVenda.fromJson);
@@ -373,6 +375,10 @@ class AppState extends ChangeNotifier {
             antigo.prioridade != d.prioridade ||
             antigo.prazo != d.prazo);
     put(Col.pedidos, d);
+    final prod = produto(d.produtoId);
+    if (socio && prod != null && prod.precoPara(d.pecas) > 0 && !finVendas.any((v) => v.id == d.id)) {
+      put(Col.finVendas, FinVenda(id: d.id, precoUnit: prod.precoPara(d.pecas)));
+    }
     toast('Pedido ${d.codigo} salvo.${antigo == null || mudouTempo ? ' Toque em Programar automaticamente para encaixar na agenda.' : ''}');
   }
 

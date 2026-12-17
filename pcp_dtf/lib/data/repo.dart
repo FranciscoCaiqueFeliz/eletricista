@@ -26,9 +26,10 @@ class Col {
   static const finVendas = 'fin_vendas';
   static const finCustos = 'fin_custos';
   static const finConfig = 'fin_config';
+  static const produtos = 'produtos';
 
   static const todas = [config, operadores, maquinas, etapas, pedidos, ops, itensEstoque, movimentos, marcos];
-  static const restritas = [clientes, datasComerciais, finDespesas, finVendas, finCustos, finConfig];
+  static const restritas = [produtos, clientes, datasComerciais, finDespesas, finVendas, finCustos, finConfig];
 }
 
 enum Papel { socio, operador }

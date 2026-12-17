@@ -11,6 +11,7 @@ import '../../main.dart';
 import '../../state/app_state.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import 'produtos_page.dart' show abrirProduto;
 import 'clientes_page.dart' show abrirCliente;
 
 const kPresets = [('Frente', 10.0, 10.0), ('Costas', 25.0, 30.0), ('Manga', 7.0, 7.0), ('Boné', 10.0, 6.0), ('Xícara', 20.0, 8.0)];
@@ -112,6 +113,48 @@ class _PedidoFormState extends State<PedidoForm> {
     Navigator.pop(context);
   }
 
+  Widget _campoProduto() {
+    final lista = s.produtos.where((x) => x.ativo || x.id == d.produtoId).toList();
+    final atual = s.produto(d.produtoId);
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Row(children: [
+        Expanded(
+          child: CampoEscolha<String>(
+            rotulo: 'Produto',
+            valor: d.produtoId ?? '',
+            opcoes: {
+              '': lista.isEmpty ? '— nenhum produto cadastrado —' : '— escolher (preenche estampas, peça e etapas) —',
+              for (final x in lista) x.id: '${x.nome}${x.precoVenda > 0 ? ' · ${brl(x.precoPara(d.pecas))}' : ''}',
+            },
+            onChanged: (v) => setState(() {
+              final novo = s.produto(v);
+              if (novo == null) {
+                d.produtoId = null;
+                return;
+              }
+              novo.aplicarEm(d, atual);
+              _k++;
+            }),
+          ),
+        ),
+        IconButton(
+          tooltip: 'Cadastrar novo produto',
+          icon: const Icon(Icons.add_box_outlined),
+          onPressed: () async {
+            final novo = await abrirProduto(context, s, null);
+            if (novo != null) {
+              setState(() {
+                novo.aplicarEm(d, atual);
+                _k++;
+              });
+            }
+          },
+        ),
+      ]),
+      if (atual != null && atual.obs.isNotEmpty) Text(atual.obs, style: const TextStyle(fontSize: 13)),
+    ]);
+  }
+
   @override
   Widget build(BuildContext context) {
     final cancelavel = !widget.novo && d.ativo;
@@ -160,11 +203,24 @@ class _PedidoFormState extends State<PedidoForm> {
       ],
       children: [
         _campoCliente(),
+        _campoProduto(),
         Linha(children: [
-          CampoTexto(rotulo: 'Peças', valor: '${d.pecas}', teclado: TextInputType.number, onChanged: (v) => setState(() => d.pecas = int.tryParse(v) ?? 0)),
+          CampoTexto(
+              rotulo: 'Peças',
+              valor: '${d.pecas}',
+              teclado: TextInputType.number,
+              onChanged: (v) => setState(() {
+                    final antes = d.pecas;
+                    d.pecas = int.tryParse(v) ?? 0;
+                    // a peça base do produto acompanha a quantidade
+                    final base = s.produto(d.produtoId)?.pecaItemId;
+                    for (final m in d.materiais) {
+                      if (m.itemId == base && m.qtd == antes) m.qtd = d.pecas.toDouble();
+                    }
+                  })),
           CampoEscolha<int>(rotulo: 'Prioridade', valor: d.prioridade, opcoes: kPrioridade, onChanged: (v) => setState(() => d.prioridade = v ?? 2)),
         ]),
-        CampoTexto(rotulo: 'Descrição', valor: d.descricao, dica: 'Ex.: camiseta preta uniforme', onChanged: (v) => d.descricao = v),
+        CampoTexto(key: ValueKey('desc$_k'), rotulo: 'Descrição', valor: d.descricao, dica: 'Ex.: camiseta preta uniforme', onChanged: (v) => d.descricao = v),
         Grupo('Aplicações (por peça)', children: [
           for (var i = 0; i < d.aplicacoes.length; i++)
             Row(key: ValueKey('ap$i-$_k'), children: [

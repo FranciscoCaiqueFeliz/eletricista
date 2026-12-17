@@ -9,6 +9,7 @@ import '../core/estoque.dart' as est;
 import '../core/models.dart';
 import '../core/util.dart';
 import '../ui/pages/clientes_page.dart' show clientesExemplo;
+import '../ui/pages/produtos_page.dart' show produtosExemplo;
 import 'repo.dart';
 
 /// Avança [t] para o próximo minuto de expediente (seg–sex 08–12 e 13–17).
@@ -99,6 +100,14 @@ Map<String, List<Doc>> historicoExemplo(int agora) {
     ('Xícara personalizada', 'it_xicara_bra_325', [a('Lateral', 8, 8)]),
     ('Camiseta do cliente (cliente trouxe as peças)', null, [a('Costas', 25, 30)]),
   ];
+  const produtoDo = {
+    'Camiseta preta uniforme': 'pr_cam_pre_fc',
+    'Camiseta branca evento': 'pr_cam_bra_g',
+    'Camiseta branca logo peito': 'pr_cam_bra_f',
+    'Boné trucker bordado DTF': 'pr_bone',
+    'Xícara personalizada': 'pr_xicara',
+    'Camiseta do cliente (cliente trouxe as peças)': 'pr_cliente',
+  };
   final pedidos = <Pedido>[];
   final ops = <Op>[];
   final vendas = <FinVenda>[];
@@ -116,6 +125,7 @@ Map<String, List<Doc>> historicoExemplo(int agora) {
       cliente: nomeCli(c),
       clienteId: c.id,
       descricao: desc,
+      produtoId: produtoDo[desc],
       pecas: pecas,
       aplicacoes: apls.map((x) => Aplicacao(x.local, x.larguraCm, x.alturaCm)).toList(),
       prioridade: rnd.nextInt(5) == 0 ? 1 : 2,
@@ -196,6 +206,8 @@ Map<String, List<Doc>> historicoExemplo(int agora) {
     p.criadoEm = agora - (abertos.length - i) * 6 * 3600000;
   }
   abertos[0].materiais = [MaterialPedido('it_cam_pre_m', 20)];
+  abertos[0].produtoId = 'pr_cam_pre_fc';
+  abertos[1].produtoId = 'pr_cam_bra_g';
   abertos[1].materiais = [MaterialPedido('it_cam_bra_m', 30)];
   abertos[1].marcos = [MarcoPedido(id: 'mk_h1', tipoId: 'entrega', data: abertos[1].prazo!, hora: '10:00', obs: 'Entregar na padaria antes do almoço')];
   abertos[4].marcos = [MarcoPedido(id: 'mk_h2', tipoId: 'transporte', data: ymd(eng.fimPrevisto(e, abertos[4].id) ?? addDays(hoje, 8)), hora: '16:00')];
@@ -255,6 +267,7 @@ Map<String, List<Doc>> historicoExemplo(int agora) {
     Col.movimentos: e.movimentos,
     Col.marcos: marcos,
     Col.clientes: clientes,
+    Col.produtos: produtosExemplo(),
     Col.datasComerciais: [for (final d in kDatasPadrao) DataComercial.fromJson(d.toJson())],
     Col.finDespesas: despesas,
     Col.finVendas: vendas,
