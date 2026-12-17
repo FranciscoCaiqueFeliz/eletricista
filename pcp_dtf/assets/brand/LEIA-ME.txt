@@ -1,0 +1,2 @@
+Coloque aqui o logo da marca (ex.: logo.png) e o ícone do app (icone.png, 1024x1024).
+Depois veja o README, seção "Marca".

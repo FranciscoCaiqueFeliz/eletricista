@@ -1,0 +1,118 @@
+# PCP Estamparia DTF (Flutter)
+
+App de planejamento e controle da produção de uma estamparia DTF, para **celular (Android/iPhone)**, **computador (Windows/Mac/Linux)** e **navegador**.
+
+- **Programação por máquina** com gráfico **Gantt** (1 operador, Epson L1800, 2 prensas): programa sozinho e deixa arrastar barras para mudar horário ou máquina (no celular: segure e arraste).
+- **Pedidos**, **tempos editáveis** por etapa e por máquina, turno e pausas.
+- **Estoque** (estampas prontas, camisetas, bonés, insumos): entradas, saídas, ajustes, reservas por pedido e baixa automática ao concluir.
+- **Clientes** PF/PJ com CPF/CNPJ validados (inclui CNPJ com letras), razão social, contato, WhatsApp e aniversário.
+- **WIP** (onde cada pedido está e qual é o gargalo) e **busca de produções**.
+- **Calendário de prazos e marcos**: prazo, fim de cada máquina, envio ao transporte e entrega.
+- **Datas comemorativas** de Boituva e região, com os aniversários dos clientes e aviso de quando começar a campanha.
+- **Tela "Hoje"** simples para o operador, com frases motivacionais.
+- **Financeiro** só para os 3 sócios: precificação, lucro por pedido, despesas e retorno do investimento de R$ 12 mil (com o salário de R$ 1 mil/mês do operador).
+
+Logins separados para **sócios** e **operador**, com os dados no **Supabase** (banco na nuvem, em tempo real).
+
+---
+
+## 1. Testar sem banco (modo demonstração)
+
+Sem configurar nada, o app abre em modo demonstração: os dados ficam só no aparelho e a tela de login tem os botões "Entrar como sócio" e "Entrar como operador".
+
+```bash
+flutter pub get
+flutter run -d chrome        # ou: -d windows, -d macos, um celular conectado...
+```
+
+Na primeira vez, entre como sócio, toque em **Criar configuração padrão** e depois em **Carregar pedidos de exemplo**.
+
+## 2. Banco na nuvem (Supabase)
+
+1. Crie uma conta e um projeto em <https://supabase.com> (plano grátis serve).
+2. No projeto, abra **SQL Editor**, cole todo o arquivo [`supabase/schema.sql`](supabase/schema.sql) e clique em **Run**. Isso cria as tabelas, as regras de acesso e liga o tempo real.
+3. Em **Authentication > Users > Add user**, crie uma conta (e-mail e senha) para cada um dos 3 sócios e uma para o operador.
+4. Volte ao **SQL Editor** e rode os comandos do fim do `schema.sql` (trocando os e-mails e nomes) para dizer quem é sócio e quem é operador. Quem não tiver perfil entra como operador.
+5. Em **Project Settings > API**, copie a **Project URL** e a chave **anon / publishable**.
+6. Rode o app passando esses dados:
+
+```bash
+flutter run --dart-define=SUPABASE_URL=https://SEU-PROJETO.supabase.co --dart-define=SUPABASE_ANON_KEY=SUA_CHAVE_ANON
+```
+
+> A chave anon é pública (vai dentro do app); quem protege os dados são as regras do banco.
+> **Nunca** coloque a chave `service_role` no app nem no repositório.
+
+O que cada um vê:
+
+| | Sócios | Operador |
+|---|---|---|
+| Hoje, Programação, Calendário, WIP, Buscar, Estoque | ✔ | ✔ |
+| Pedidos, Clientes, Datas comemorativas, Financeiro, Máquinas e tempos | ✔ | — |
+
+O bloqueio vale no próprio banco (RLS): mesmo que alguém tente ler as tabelas direto, o operador não recebe clientes, datas comerciais nem dados financeiros. O preço de venda fica numa tabela separada (`fin_vendas`) por isso.
+
+## 3. Gerar o app para instalar
+
+```bash
+# variáveis usadas abaixo
+D="--dart-define=SUPABASE_URL=https://SEU-PROJETO.supabase.co --dart-define=SUPABASE_ANON_KEY=SUA_CHAVE_ANON"
+
+flutter build apk $D          # Android: build/app/outputs/flutter-apk/app-release.apk
+flutter build web $D          # Site: pasta build/web (publique em Netlify, Vercel, Firebase Hosting...)
+flutter build windows $D      # Windows (rodar num PC com Windows)
+flutter build macos $D        # Mac (rodar num Mac)
+flutter build ipa $D          # iPhone (precisa de Mac e conta de desenvolvedor Apple)
+```
+
+## 4. Marca (nome, cores e logo)
+
+Ainda não definidos. Para trocar:
+
+1. **Nome, cores e logo dentro do app:** edite só o arquivo [`lib/brand.dart`](lib/brand.dart).
+   Para usar um logo em imagem, coloque o arquivo em `assets/brand/` (ex.: `assets/brand/logo.png`) e escreva o caminho em `logoAsset`.
+2. **Nome embaixo do ícone:** `android/app/src/main/AndroidManifest.xml` (`android:label`), `ios/Runner/Info.plist` (`CFBundleDisplayName`), `web/index.html` (`<title>`) e `web/manifest.json`.
+3. **Ícone do app:** coloque um PNG quadrado de 1024×1024 em `assets/brand/icone.png` e rode:
+
+```bash
+dart run flutter_launcher_icons   # depois de adicionar o pacote, veja abaixo
+```
+
+Para isso, adicione ao `pubspec.yaml`:
+
+```yaml
+dev_dependencies:
+  flutter_launcher_icons: ^0.14.0
+
+flutter_launcher_icons:
+  image_path: assets/brand/icone.png
+  android: true
+  ios: true
+  web: { generate: true }
+  windows: { generate: true }
+  macos: { generate: true }
+```
+
+## 5. Como o app está organizado
+
+```
+lib/
+  brand.dart              marca (nome, cores, logo)
+  config.dart             conexão com o Supabase
+  main.dart               início do app
+  core/                   regras de negócio, sem tela (testadas em test/)
+    engine.dart           programação automática (blocos de 5 min, máquinas, atenção do operador, turno)
+    estoque.dart          saldos, reservas, faltas e baixa por pedido
+    financeiro_calc.dart  custo, preço sugerido, lucro e retorno do investimento
+    datas_comerciais.dart datas de Boituva e região, datas móveis (Páscoa, Dia das Mães...)
+    documentos.dart       CPF/CNPJ, telefone, CEP
+    marcos.dart           marcos do calendário e alertas
+    frases.dart           frases motivacionais do operador
+    models.dart           modelos de dados
+  data/repo.dart          Supabase (nuvem) ou armazenamento local (demonstração)
+  state/app_state.dart    estado do app e ações (programar, iniciar/concluir etapa...)
+  ui/                     telas
+supabase/schema.sql       tabelas e regras de acesso do banco
+```
+
+Testes: `flutter test`.
