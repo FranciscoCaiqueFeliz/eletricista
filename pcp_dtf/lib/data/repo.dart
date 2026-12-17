@@ -135,14 +135,14 @@ class SupabaseRepo implements Repo {
 
 // ---------------------------------------------------------------- local (demonstração)
 class LocalRepo implements Repo {
-  static const _pref = 'pcp-dtf:';
+  final String _pref;
   final SharedPreferences prefs;
   final Map<String, Map<String, Map<String, dynamic>>> _dados = {};
   final Map<String, StreamController<Map<String, Map<String, dynamic>>>> _ctrls = {};
   final _userCtrl = StreamController<Usuario?>.broadcast();
   Usuario? _usuario;
 
-  LocalRepo(this.prefs) {
+  LocalRepo(this.prefs, {String prefixo = 'pcp-dtf:'}) : _pref = prefixo {
     final p = prefs.getString('${_pref}papel');
     if (p != null) _usuario = _demo(p == 'socio' ? Papel.socio : Papel.operador);
   }

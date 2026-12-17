@@ -11,5 +11,8 @@ class AppConfig {
   static const supabaseUrl = String.fromEnvironment('SUPABASE_URL', defaultValue: '');
   static const supabaseAnonKey = String.fromEnvironment('SUPABASE_ANON_KEY', defaultValue: '');
 
+  /// Versão de demonstração com 1 mês de dados de exemplo (flutter build web --dart-define=DEMO=historico).
+  static const demoHistorico = String.fromEnvironment('DEMO') == 'historico';
+
   static bool get temNuvem => supabaseUrl.isNotEmpty && supabaseAnonKey.isNotEmpty;
 }

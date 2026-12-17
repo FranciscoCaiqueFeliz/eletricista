@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_localizations/flutter_localizations.dart' show GlobalWidgetsLocalizations;
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:intl/intl.dart';
@@ -7,6 +9,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'brand.dart';
 import 'config.dart';
+import 'data/demo_historico.dart';
 import 'data/repo.dart';
 import 'state/app_state.dart';
 import 'ui/app_shell.dart';
@@ -26,7 +29,14 @@ Future<void> main() async {
     await r.iniciar();
     repo = r;
   } else {
-    repo = LocalRepo(await SharedPreferences.getInstance());
+    final prefs = await SharedPreferences.getInstance();
+    final prefixo = AppConfig.demoHistorico ? 'pcp-dtf-hist:' : 'pcp-dtf:';
+    if (AppConfig.demoHistorico && prefs.getString('${prefixo}maquinas') == null) {
+      for (final e in historicoExemplo(DateTime.now().millisecondsSinceEpoch).entries) {
+        await prefs.setString(prefixo + e.key, jsonEncode({for (final d in e.value) d.id: (d as dynamic).toJson()}));
+      }
+    }
+    repo = LocalRepo(prefs, prefixo: prefixo);
   }
   runApp(PcpApp(state: AppState(repo)));
 }
