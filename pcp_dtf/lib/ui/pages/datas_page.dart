@@ -131,7 +131,7 @@ class _CartaoEvento extends StatelessWidget {
         trailing: e.clienteId != null && (e.whats ?? '').isNotEmpty
             ? IconButton(
                 tooltip: 'Mandar parabéns no WhatsApp',
-                icon: const Icon(Icons.cake, color: Color(0xFFC2255C)),
+                icon: const Icon(Icons.cake, color: Tema.magenta),
                 onPressed: () => abrirLink('https://wa.me/${e.whats}?text=${Uri.encodeComponent(_msgParabens(e))}'),
               )
             : (e.fonte.isNotEmpty ? IconButton(tooltip: 'Ver fonte', icon: const Icon(Icons.open_in_new, size: 18), onPressed: () => abrirLink(e.fonte)) : null),

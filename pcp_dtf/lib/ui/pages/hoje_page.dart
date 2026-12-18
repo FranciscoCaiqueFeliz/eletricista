@@ -10,6 +10,7 @@ import '../../core/util.dart';
 import '../../main.dart';
 import '../../state/app_state.dart';
 import '../theme.dart';
+import '../widgets/comemoracao.dart';
 import '../widgets/common.dart';
 
 class HojePage extends StatelessWidget {
@@ -65,38 +66,59 @@ class HojePage extends StatelessWidget {
       }
     }
     final primeiro = s.nomeOperador.split(' ').first;
-    final t = Theme.of(context).textTheme;
+    final pct = total == 0 ? 0.0 : nFeitas / total;
+    final larga = MediaQuery.sizeOf(context).width >= 600;
 
     return Pagina(maxW: 900, children: [
-      Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.end, spacing: 8, children: [
-        Text('${kDSL[dow(now)]}, ${dm(now)}', style: t.headlineMedium?.copyWith(fontWeight: FontWeight.w800)),
-        Text(s.nomeOperador, style: t.titleMedium),
+      const SizedBox(height: 8),
+      Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.end, spacing: 8, runSpacing: 4, children: [
+        Text('${kDSL[dow(now)]} ${dm(now)}'.toUpperCase(), style: Tema.titulo(larga ? 56 : 44)),
+        Text(s.nomeOperador.toUpperCase(), style: Tema.rotulo(17)),
       ]),
-      const SizedBox(height: 10),
-      Card(
-        color: Theme.of(context).colorScheme.primaryContainer,
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('${saudacao()}, $primeiro!', style: t.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
-            const SizedBox(height: 6),
-            Text(frase(cat, s.nomeOperador), style: t.titleMedium),
-            if (total > 0) ...[
-              const SizedBox(height: 12),
-              Row(children: [
-                Expanded(
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(6),
-                    child: LinearProgressIndicator(value: total == 0 ? 0 : nFeitas / total, minHeight: 12),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Text('$nFeitas de $total etapas', style: t.titleSmall),
-              ]),
-              if (prensadas > 0) Padding(padding: const EdgeInsets.only(top: 6), child: Text('$prensadas peças prensadas hoje')),
-            ],
-          ]),
+      const SizedBox(height: 14),
+      // meta do dia
+      Container(
+        decoration: BoxDecoration(
+          color: Tema.superficie,
+          borderRadius: BorderRadius.circular(Tema.raio),
+          border: Border.all(color: Tema.linha),
         ),
+        clipBehavior: Clip.antiAlias,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          const _FaixaTinta(),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('${saudacao()}, $primeiro!'.toUpperCase(), style: Tema.titulo(26)),
+              const SizedBox(height: 6),
+              Text(frase(cat, s.nomeOperador), style: const TextStyle(fontSize: 19, height: 1.3, fontWeight: FontWeight.w500)),
+              if (total > 0) ...[
+                const SizedBox(height: 18),
+                Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                  Text('$nFeitas', style: Tema.numero(larga ? 92 : 76, cor: nFeitas >= total ? Tema.ok : Tema.destaque)),
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8, left: 6),
+                    child: Text('/$total', style: Tema.numero(larga ? 44 : 36, cor: Tema.textoFraco)),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: Text('ETAPAS\nFEITAS HOJE', style: Tema.rotulo(16, cor: Tema.texto)),
+                    ),
+                  ),
+                  if (prensadas > 0)
+                    Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                      Text('$prensadas', style: Tema.numero(larga ? 56 : 44, cor: Tema.magenta)),
+                      Text('PEÇAS PRENSADAS', style: Tema.rotulo(13)),
+                    ]),
+                ]),
+                const SizedBox(height: 12),
+                BarraProgresso(valor: pct, altura: 14, cor: nFeitas >= total ? Tema.ok : Tema.destaque),
+              ],
+            ]),
+          ),
+        ]),
       ),
       if (s.ops.isEmpty) Aviso.texto('Ainda não há nada programado. Os sócios programam na aba Programação.'),
       _Grupo(titulo: 'Agora', lista: agora, classe: 'agora', vazio: 'Nada para fazer agora.'),
@@ -104,6 +126,20 @@ class HojePage extends StatelessWidget {
       _Grupo(titulo: 'Feito', lista: feito, classe: 'feito', vazio: 'Nada concluído hoje ainda.'),
     ]);
   }
+}
+
+/// Faixa fina com as três cores da tinta.
+class _FaixaTinta extends StatelessWidget {
+  const _FaixaTinta();
+  @override
+  Widget build(BuildContext context) => const SizedBox(
+        height: 5,
+        child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Expanded(child: ColoredBox(color: Tema.ciano)),
+          Expanded(child: ColoredBox(color: Tema.magenta)),
+          Expanded(child: ColoredBox(color: Tema.amarelo)),
+        ]),
+      );
 }
 
 class _Grupo extends StatelessWidget {
@@ -115,12 +151,16 @@ class _Grupo extends StatelessWidget {
         padding: const EdgeInsets.only(top: 22),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Row(children: [
-            Text(titulo, style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
-            const SizedBox(width: 10),
-            Tag('${lista.length}'),
+            Text(titulo.toUpperCase(), style: Tema.titulo(32, cor: classe == 'agora' ? Tema.texto : Tema.textoFraco)),
+            const SizedBox(width: 12),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 2),
+              color: classe == 'agora' && lista.isNotEmpty ? Tema.destaque : Tema.superficie3,
+              child: Text('${lista.length}', style: Tema.numero(22, cor: classe == 'agora' && lista.isNotEmpty ? Tema.textoSobreDestaque : Tema.texto)),
+            ),
           ]),
-          const SizedBox(height: 10),
-          if (lista.isEmpty) Text(vazio, style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
+          const SizedBox(height: 12),
+          if (lista.isEmpty) Text(vazio, style: const TextStyle(color: Tema.textoFraco, fontSize: 17)),
           for (final o in lista) CartaoOp(op: o, classe: classe),
         ]),
       );
@@ -144,45 +184,50 @@ class CartaoOp extends StatelessWidget {
     final antes = s.opsDoPedido(p.id).where((x) => x.seq < o.seq && x.status != 'concluida').toList();
     final d0 = sod(agoraMs());
     final atrasada = o.status == 'planejada' && o.inicio < d0;
-    final t = Theme.of(context).textTheme;
-    final cs = Theme.of(context).colorScheme;
     final agora = classe == 'agora';
+    final larga = MediaQuery.sizeOf(context).width >= 600;
 
     Widget chip(String txt, {bool forte = false}) => Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-          decoration: BoxDecoration(color: cs.surfaceContainerHighest, borderRadius: BorderRadius.circular(8)),
-          child: Text(txt, style: TextStyle(fontSize: 17, fontWeight: forte ? FontWeight.w800 : FontWeight.w500)),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+          decoration: BoxDecoration(
+            color: forte ? Tema.texto : Tema.superficie3,
+            borderRadius: BorderRadius.circular(4),
+          ),
+          child: Text(txt, style: TextStyle(fontSize: 17, fontWeight: forte ? FontWeight.w700 : FontWeight.w500, color: forte ? Tema.fundo : Tema.texto)),
         );
 
+    final fazendo = o.status == 'em_andamento';
     return Opacity(
-      opacity: classe == 'feito' ? .7 : 1,
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 12),
+      opacity: classe == 'feito' ? .6 : 1,
+      child: AnimatedContainer(
+        duration: Tema.duracao,
+        margin: const EdgeInsets.only(bottom: 14),
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(14),
+          color: Tema.superficie,
+          borderRadius: BorderRadius.circular(Tema.raio),
           border: Border(
-            left: BorderSide(color: cor, width: 8),
-            top: BorderSide(color: agora ? cs.onSurface : cs.outlineVariant, width: agora ? 2 : 1),
-            right: BorderSide(color: agora ? cs.onSurface : cs.outlineVariant, width: agora ? 2 : 1),
-            bottom: BorderSide(color: agora ? cs.onSurface : cs.outlineVariant, width: agora ? 2 : 1),
+            left: BorderSide(color: cor, width: 10),
+            top: BorderSide(color: fazendo ? Tema.destaque : agora ? Tema.linhaForte : Tema.linha, width: fazendo ? 2 : 1),
+            right: BorderSide(color: fazendo ? Tema.destaque : agora ? Tema.linhaForte : Tema.linha, width: fazendo ? 2 : 1),
+            bottom: BorderSide(color: fazendo ? Tema.destaque : agora ? Tema.linhaForte : Tema.linha, width: fazendo ? 2 : 1),
           ),
         ),
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
-            Text('${atrasada ? '${dm(o.inicio)} ' : ''}${hm(o.inicio)} – ${hm(o.fim)}', style: t.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
-            if (o.status == 'em_andamento') const Tag('fazendo', tipo: 'warn'),
+          Wrap(spacing: 10, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+            Text('${atrasada ? '${dm(o.inicio)} ' : ''}${hm(o.inicio)}–${hm(o.fim)}', style: Tema.numero(larga ? 40 : 34)),
+            if (fazendo) const Tag('fazendo', tipo: 'warn'),
             if (atrasada) const Tag('atrasada', tipo: 'bad'),
           ]),
-          const SizedBox(height: 4),
-          Row(children: [Bolinha(cor), Text(m?.nome ?? 'Manual', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 17))]),
-          const SizedBox(height: 4),
-          Text(et?.nome ?? o.etapaId, style: t.headlineMedium?.copyWith(fontWeight: FontWeight.w800)),
-          const SizedBox(height: 4),
+          const SizedBox(height: 8),
+          Text((et?.nome ?? o.etapaId).toUpperCase(), style: Tema.titulo(larga ? 34 : 28)),
+          const SizedBox(height: 6),
+          Row(children: [Bolinha(cor, size: 14), Flexible(child: Text(m?.nome ?? 'Manual', style: Tema.rotulo(17, cor: Tema.texto)))]),
+          const SizedBox(height: 8),
           Text.rich(TextSpan(children: [
-            TextSpan(text: p.codigo, style: const TextStyle(fontWeight: FontWeight.w800)),
-            TextSpan(text: ' · ${p.cliente}${p.descricao.isNotEmpty ? ' · ${p.descricao}' : ''}'),
-          ]), style: const TextStyle(fontSize: 18)),
+            TextSpan(text: p.codigo, style: const TextStyle(fontWeight: FontWeight.w700, color: Tema.destaque)),
+            TextSpan(text: '  ${p.cliente}${p.descricao.isNotEmpty ? ' · ${p.descricao}' : ''}'),
+          ]), style: const TextStyle(fontSize: 18, height: 1.3)),
           const SizedBox(height: 8),
           Wrap(spacing: 6, runSpacing: 6, children: [
             chip('${p.pecas} peças', forte: true),
@@ -195,39 +240,49 @@ class CartaoOp extends StatelessWidget {
               width: double.infinity,
               margin: const EdgeInsets.only(top: 8),
               padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(color: Cores.warnBg, borderRadius: BorderRadius.circular(8)),
-              child: Text(p.obs, style: const TextStyle(fontSize: 17, color: Color(0xFF3A2A00))),
+              decoration: BoxDecoration(color: Cores.warnBg, borderRadius: BorderRadius.circular(4), border: const Border(left: BorderSide(color: Cores.warn, width: 4))),
+              child: Text(p.obs, style: const TextStyle(fontSize: 17, color: Tema.texto)),
             ),
           for (final f in faltas)
             Container(
               width: double.infinity,
               margin: const EdgeInsets.only(top: 8),
               padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(color: Cores.badBg, borderRadius: BorderRadius.circular(8)),
-              child: Text(f.texto(), style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: Cores.bad)),
+              decoration: BoxDecoration(color: Cores.badBg, borderRadius: BorderRadius.circular(4), border: const Border(left: BorderSide(color: Cores.bad, width: 4))),
+              child: Text(f.texto(), style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: Tema.texto)),
             ),
           if (antes.isNotEmpty && o.status == 'planejada')
             Padding(
                 padding: const EdgeInsets.only(top: 6),
                 child: Text('Antes: ${antes.map((x) => s.etp(x.etapaId)?.nome ?? x.etapaId).join(', ')} ainda não terminou.',
-                    style: TextStyle(color: cs.onSurfaceVariant, fontSize: 15))),
+                    style: const TextStyle(color: Tema.textoFraco, fontSize: 15.5))),
           if (o.status == 'concluida')
-            Padding(padding: const EdgeInsets.only(top: 6), child: Text('Terminou às ${hm(o.fimReal ?? o.fim)}', style: TextStyle(color: cs.onSurfaceVariant))),
+            Padding(padding: const EdgeInsets.only(top: 6), child: Text('TERMINOU ÀS ${hm(o.fimReal ?? o.fim)}', style: Tema.rotulo(15, cor: Tema.ok))),
           if (o.status == 'em_andamento' && o.recursoTipo == 'prensa') _Progresso(op: o, s: s),
-          const SizedBox(height: 10),
+          const SizedBox(height: 14),
           if (o.status != 'concluida')
-            Row(children: [
-              Expanded(
-                child: SizedBox(
-                  height: 60,
-                  child: o.status == 'planejada'
-                      ? (agora
-                          ? FilledButton(onPressed: () => s.iniciarOp(o.id), child: const Text('Iniciar', style: TextStyle(fontSize: 20)))
-                          : OutlinedButton(onPressed: () => s.iniciarOp(o.id), child: const Text('Iniciar', style: TextStyle(fontSize: 20))))
-                      : FilledButton(onPressed: () => s.concluirOp(o.id), child: const Text('Concluir', style: TextStyle(fontSize: 20))),
-                ),
-              ),
-            ]),
+            SizedBox(
+              width: double.infinity,
+              height: 72,
+              child: o.status == 'planejada'
+                  ? (agora
+                      ? FilledButton.icon(
+                          onPressed: () => s.iniciarOp(o.id),
+                          icon: const Icon(Icons.play_arrow_rounded, size: 34),
+                          label: Text('INICIAR', style: Tema.titulo(28, cor: Tema.textoSobreDestaque)))
+                      : OutlinedButton.icon(
+                          onPressed: () => s.iniciarOp(o.id),
+                          icon: const Icon(Icons.play_arrow_rounded, size: 30),
+                          label: Text('INICIAR', style: Tema.titulo(26))))
+                  : FilledButton.icon(
+                      style: FilledButton.styleFrom(backgroundColor: Tema.ok, foregroundColor: Tema.textoSobreDestaque),
+                      onPressed: () {
+                        s.concluirOp(o.id);
+                        comemorar(context, sub: '${et?.nome ?? ''} · ${p.codigo}');
+                      },
+                      icon: const Icon(Icons.check_rounded, size: 34),
+                      label: Text('CONCLUIR', style: Tema.titulo(28, cor: Tema.textoSobreDestaque))),
+            ),
         ]),
       ),
     );
@@ -251,25 +306,25 @@ class _Progresso extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.only(top: 10),
       padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(color: Theme.of(context).colorScheme.surfaceContainerHigh, borderRadius: BorderRadius.circular(10)),
+      decoration: BoxDecoration(color: Tema.superficie2, borderRadius: BorderRadius.circular(Tema.raio)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
-          const Text('Feitas:', style: TextStyle(fontSize: 17)),
+          Text('FEITAS', style: Tema.rotulo(16)),
           const SizedBox(width: 8),
-          IconButton.outlined(onPressed: f <= 0 ? null : () => s.setFeitas(op.id, (a, t) => a - 1), icon: const Icon(Icons.remove), tooltip: 'Uma a menos'),
-          Expanded(child: Text('$f de $tot', textAlign: TextAlign.center, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800))),
-          IconButton.outlined(onPressed: f >= tot ? null : () => s.setFeitas(op.id, (a, t) => a + 1), icon: const Icon(Icons.add), tooltip: 'Uma a mais'),
+          IconButton.outlined(onPressed: f <= 0 ? null : () => s.setFeitas(op.id, (a, t) => a - 1), icon: const Icon(Icons.remove, size: 28), tooltip: 'Uma a menos', style: IconButton.styleFrom(minimumSize: const Size(56, 56))),
+          Expanded(child: Text.rich(TextSpan(children: [TextSpan(text: '$f', style: Tema.numero(40, cor: Tema.destaque)), TextSpan(text: ' / $tot', style: Tema.numero(24, cor: Tema.textoFraco))]), textAlign: TextAlign.center)),
+          IconButton.outlined(onPressed: f >= tot ? null : () => s.setFeitas(op.id, (a, t) => a + 1), icon: const Icon(Icons.add, size: 28), tooltip: 'Uma a mais', style: IconButton.styleFrom(minimumSize: const Size(56, 56))),
         ]),
         const SizedBox(height: 8),
-        ClipRRect(borderRadius: BorderRadius.circular(5), child: LinearProgressIndicator(value: f / tot, minHeight: 10)),
+        BarraProgresso(valor: f / tot, altura: 12, cor: falta == 0 ? Tema.ok : Tema.destaque),
         const SizedBox(height: 8),
         Row(children: [
-          Expanded(child: OutlinedButton(onPressed: f >= tot ? null : () => s.setFeitas(op.id, (a, t) => a + 5), child: const Text('+5'))),
+          Expanded(child: SizedBox(height: 52, child: OutlinedButton(onPressed: f >= tot ? null : () => s.setFeitas(op.id, (a, t) => a + 5), child: Text('+5', style: Tema.titulo(22))))),
           const SizedBox(width: 8),
-          Expanded(child: OutlinedButton(onPressed: f >= tot ? null : () => s.setFeitas(op.id, (a, t) => t), child: const Text('Tudo'))),
+          Expanded(child: SizedBox(height: 52, child: OutlinedButton(onPressed: f >= tot ? null : () => s.setFeitas(op.id, (a, t) => t), child: Text('TUDO', style: Tema.titulo(22))))),
         ]),
         const SizedBox(height: 6),
-        Text(dica, style: TextStyle(color: falta == 0 ? Cores.ok : null, fontWeight: falta == 0 ? FontWeight.w700 : null)),
+        Text(dica, style: TextStyle(fontSize: 16, color: falta == 0 ? Cores.ok : Tema.texto, fontWeight: falta == 0 ? FontWeight.w700 : null)),
       ]),
     );
   }

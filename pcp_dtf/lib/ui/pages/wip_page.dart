@@ -49,29 +49,43 @@ class WipPage extends StatelessWidget {
     final todas = [semProg, ...cols.values, prontos];
     final ativos = s.pedidos.where((p) => p.ativo).length;
     final pecas = s.pedidos.where((p) => p.ativo).fold<int>(0, (a, p) => a + p.pecas);
-    return Pagina(maxW: 1600, children: [
-      Cabecalho('Produção em andamento (WIP)', sub: Text('$ativos pedidos em aberto · $pecas peças')),
-      Grade(minLargura: 200, children: [
-        NumCard(titulo: 'Em produção agora', valor: '${s.ops.where((o) => o.status == 'em_andamento').length}', nota: 'etapas iniciadas'),
-        NumCard(titulo: 'Atrasados', valor: '${ctx.atrasa.length}', ruim: ctx.atrasa.isNotEmpty, nota: 'terminam depois do prazo'),
-        NumCard(titulo: 'Falta material', valor: '${ctx.faltas.length}', ruim: ctx.faltas.isNotEmpty, nota: 'pedidos sem estoque suficiente'),
-        NumCard(
-            titulo: 'Gargalo',
-            valor: gargalo?.titulo ?? '—',
-            nota: gargalo == null ? 'nada na fila' : '${durTxt(gargalo.minutos)} de trabalho na fila',
-            cor: gargalo == null ? null : Cores.warn),
-      ]),
-      const SizedBox(height: 14),
-      if (telaLarga(context))
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            for (final c in todas) SizedBox(width: 250, child: _Coluna(s: s, c: c, gargalo: c == gargalo, ctx: ctx)),
-          ]),
-        )
-      else
-        for (final c in todas.where((c) => c.itens.isNotEmpty)) _Coluna(s: s, c: c, gargalo: c == gargalo, ctx: ctx),
-    ]);
+    return Pagina(
+      maxW: 1600,
+      children: [
+        Cabecalho('Produção em andamento (WIP)', sub: Text('$ativos pedidos em aberto · $pecas peças')),
+        Grade(
+          minLargura: 200,
+          children: [
+            NumCard(titulo: 'Em produção agora', valor: '${s.ops.where((o) => o.status == 'em_andamento').length}', nota: 'etapas iniciadas'),
+            NumCard(titulo: 'Atrasados', valor: '${ctx.atrasa.length}', ruim: ctx.atrasa.isNotEmpty, nota: 'terminam depois do prazo'),
+            NumCard(titulo: 'Falta material', valor: '${ctx.faltas.length}', ruim: ctx.faltas.isNotEmpty, nota: 'pedidos sem estoque suficiente'),
+            NumCard(
+              titulo: 'Gargalo',
+              valor: gargalo?.titulo ?? '—',
+              nota: gargalo == null ? 'nada na fila' : '${durTxt(gargalo.minutos)} de trabalho na fila',
+              cor: gargalo == null ? null : Cores.warn,
+            ),
+          ],
+        ),
+        const SizedBox(height: 14),
+        if (telaLarga(context))
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final c in todas)
+                  SizedBox(
+                    width: 250,
+                    child: _Coluna(s: s, c: c, gargalo: c == gargalo, ctx: ctx),
+                  ),
+              ],
+            ),
+          )
+        else
+          for (final c in todas.where((c) => c.itens.isNotEmpty)) _Coluna(s: s, c: c, gargalo: c == gargalo, ctx: ctx),
+      ],
+    );
   }
 }
 
@@ -89,52 +103,83 @@ class _Coluna extends StatelessWidget {
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
         color: cs.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(Tema.raio),
         border: gargalo ? Border.all(color: Cores.warn, width: 2) : null,
       ),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Row(children: [
-          Expanded(child: Text(c.titulo, style: const TextStyle(fontWeight: FontWeight.w800))),
-          Tag('${c.itens.length}', tipo: gargalo ? 'warn' : ''),
-        ]),
-        if (c.sub != null || c.minutos > 0)
-          Text(c.sub ?? '${durTxt(c.minutos)} na fila${gargalo ? ' · gargalo' : ''}', style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
-        const SizedBox(height: 8),
-        if (c.itens.isEmpty) Text('—', style: TextStyle(color: cs.outline)),
-        for (final (p, o) in c.itens)
-          Card(
-            margin: const EdgeInsets.only(bottom: 6),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(12),
-              onTap: () => abrirFicha(context, s, p.id),
-              child: Padding(
-                padding: const EdgeInsets.all(10),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Row(children: [
-                    Expanded(child: Text('${p.codigo} ${p.cliente}', style: const TextStyle(fontWeight: FontWeight.w700), maxLines: 1, overflow: TextOverflow.ellipsis)),
-                    if (o?.status == 'em_andamento') const Tag('fazendo', tipo: 'warn'),
-                  ]),
-                  Text('${p.pecas} peças · prazo ${dmYmd(p.prazo)}', style: const TextStyle(fontSize: 12)),
-                  if (o != null)
-                    Text(
-                        '${o.status == 'em_andamento' ? 'Termina' : 'Começa'} ${dmhm(o.status == 'em_andamento' ? o.fim : o.inicio)}'
-                        '${s.maq(o.maquinaId) != null ? ' · ${s.maq(o.maquinaId)!.nome}' : ''}',
-                        style: const TextStyle(fontSize: 12)),
-                  if (o != null && o.feitas != null) ...[
-                    const SizedBox(height: 4),
-                    LinearProgressIndicator(value: p.pecas == 0 ? 0 : (o.feitas! / p.pecas).clamp(0, 1)),
-                  ],
-                  if (p.status == 'concluido') Text('Pronto ${dmhm(p.concluidoEm)}', style: const TextStyle(fontSize: 12, color: Cores.ok)),
-                  Wrap(spacing: 4, runSpacing: 4, children: [
-                    if (ctx.atrasa.containsKey(p.id)) const Tag('atrasa', tipo: 'bad'),
-                    if (ctx.faltas.containsKey(p.id)) const Tag('falta material', tipo: 'bad'),
-                    if (p.prioridade == 1) const Tag('urgente', tipo: 'warn'),
-                  ]),
-                ]),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(child: Text(c.titulo.toUpperCase(), style: Tema.titulo(19))),
+              Tag('${c.itens.length}', tipo: gargalo ? 'warn' : ''),
+            ],
+          ),
+          if (c.sub != null || c.minutos > 0)
+            Text(c.sub ?? '${durTxt(c.minutos)} na fila${gargalo ? ' · gargalo' : ''}', style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
+          const SizedBox(height: 8),
+          if (c.itens.isEmpty) Text('—', style: TextStyle(color: cs.outline)),
+          for (final (p, o) in c.itens)
+            Card(
+              margin: const EdgeInsets.only(bottom: 6),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: () => abrirFicha(context, s, p.id),
+                child: Padding(
+                  padding: const EdgeInsets.all(10),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      PrazoGrande(prazo: p.prazo, atrasa: ctx.atrasa.containsKey(p.id), concluido: p.status == 'concluido', tamanho: 24),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    '${p.codigo} ${p.cliente}',
+                                    style: const TextStyle(fontWeight: FontWeight.w700),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                                if (o?.status == 'em_andamento') const Tag('fazendo', tipo: 'warn'),
+                              ],
+                            ),
+                            Text('${p.pecas} peças', style: const TextStyle(fontSize: 13)),
+                            if (o != null)
+                              Text(
+                                '${o.status == 'em_andamento' ? 'Termina' : 'Começa'} ${dmhm(o.status == 'em_andamento' ? o.fim : o.inicio)}'
+                                '${s.maq(o.maquinaId) != null ? ' · ${s.maq(o.maquinaId)!.nome}' : ''}',
+                                style: const TextStyle(fontSize: 12),
+                              ),
+                            if (o != null && o.feitas != null) ...[
+                              const SizedBox(height: 4),
+                              BarraProgresso(valor: p.pecas == 0 ? 0 : (o.feitas! / p.pecas).clamp(0, 1).toDouble(), altura: 8),
+                            ],
+                            if (p.status == 'concluido') Text('Pronto ${dmhm(p.concluidoEm)}', style: const TextStyle(fontSize: 12, color: Cores.ok)),
+                            Wrap(
+                              spacing: 4,
+                              runSpacing: 4,
+                              children: [
+                                if (ctx.atrasa.containsKey(p.id)) const Tag('atrasa', tipo: 'bad'),
+                                if (ctx.faltas.containsKey(p.id)) const Tag('falta material', tipo: 'bad'),
+                                if (p.prioridade == 1) const Tag('urgente', tipo: 'warn'),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ),
             ),
-          ),
-      ]),
+        ],
+      ),
     );
   }
 }

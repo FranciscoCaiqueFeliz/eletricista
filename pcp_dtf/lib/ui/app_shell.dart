@@ -16,6 +16,7 @@ import 'pages/pedidos_page.dart';
 import 'pages/produtos_page.dart';
 import 'pages/programacao_page.dart';
 import 'pages/wip_page.dart';
+import 'theme.dart';
 import 'widgets/common.dart';
 
 class Aba {
@@ -83,18 +84,31 @@ class _AppShellState extends State<AppShell> {
     } else {
       corpo = KeyedSubtree(key: ValueKey(atual), child: abas[idx].tela());
     }
+    // troca de aba suave: a tela nova sobe um pouco enquanto aparece
+    final semMov = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    corpo = AnimatedSwitcher(
+      duration: semMov ? Duration.zero : Tema.duracao,
+      switchInCurve: Tema.curva,
+      switchOutCurve: Curves.easeIn,
+      layoutBuilder: (atualW, anteriores) => Stack(children: [...anteriores, ?atualW]),
+      transitionBuilder: (ch, a) => FadeTransition(
+        opacity: a,
+        child: SlideTransition(position: Tween(begin: const Offset(0, .025), end: Offset.zero).animate(a), child: ch),
+      ),
+      child: corpo,
+    );
 
     final titulo = Row(mainAxisSize: MainAxisSize.min, children: [
-      const BrandLogo(size: 30),
-      const SizedBox(width: 10),
+      const BrandLogo(size: 32),
+      const SizedBox(width: 12),
       Flexible(
         child: Text.rich(
           TextSpan(children: [
-            if (Brand.prefixo.isNotEmpty) TextSpan(text: '${Brand.prefixo} '),
-            TextSpan(text: Brand.nome, style: const TextStyle(color: Brand.corPrimaria)),
+            if (Brand.prefixo.isNotEmpty) TextSpan(text: '${Brand.prefixo} ', style: const TextStyle(color: Tema.destaque)),
+            TextSpan(text: Brand.nome.toUpperCase()),
           ]),
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontWeight: FontWeight.w800),
+          style: Tema.titulo(22),
         ),
       ),
     ]);
@@ -117,19 +131,22 @@ class _AppShellState extends State<AppShell> {
         if (!larga)
           Padding(
             padding: const EdgeInsets.only(right: 4),
-            child: Center(child: Text(abas[idx].titulo, style: Theme.of(context).textTheme.labelLarge)),
+            child: Center(child: Text(abas[idx].titulo.toUpperCase(), style: Tema.rotulo(15))),
           ),
         menuUsuario
       ],
       bottom: s.repo.nuvem
           ? null
           : PreferredSize(
-              preferredSize: const Size.fromHeight(22),
+              preferredSize: const Size.fromHeight(24),
               child: Container(
                 width: double.infinity,
-                color: Theme.of(context).colorScheme.surfaceContainerHigh,
-                padding: const EdgeInsets.symmetric(vertical: 3),
-                child: const Text('Modo demonstração: os dados ficam só neste aparelho', textAlign: TextAlign.center, style: TextStyle(fontSize: 12)),
+                color: Tema.superficie,
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                  Container(width: 8, height: 8, margin: const EdgeInsets.only(right: 8), color: Tema.amarelo),
+                  Flexible(child: Text('MODO DEMONSTRAÇÃO · OS DADOS FICAM SÓ NESTE APARELHO', overflow: TextOverflow.ellipsis, style: Tema.rotulo(12))),
+                ]),
               ),
             ),
     );
@@ -142,13 +159,14 @@ class _AppShellState extends State<AppShell> {
         appBar: appBar,
         body: Row(children: [
           NavigationRail(
+            minExtendedWidth: 230,
             extended: MediaQuery.sizeOf(context).width >= 1200,
             selectedIndex: idx,
             labelType: MediaQuery.sizeOf(context).width >= 1200 ? NavigationRailLabelType.none : NavigationRailLabelType.all,
             onDestinationSelected: (i) => ir(abas[i].id),
             destinations: [for (final a in abas) NavigationRailDestination(icon: Icon(a.icone), label: Text(a.titulo))],
           ),
-          const VerticalDivider(width: 1),
+          const VerticalDivider(width: 1, color: Tema.linha),
           Expanded(child: conteudo),
         ]),
       );
@@ -171,12 +189,14 @@ class _AppShellState extends State<AppShell> {
           showModalBottomSheet(
             context: context,
             showDragHandle: true,
+            shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(Tema.raio * 2))),
             builder: (c) => SafeArea(
               child: ListView(shrinkWrap: true, children: [
                 for (final a in abas.where((a) => !principais.contains(a.id)))
                   ListTile(
                     leading: Icon(a.icone),
-                    title: Text(a.titulo),
+                    minTileHeight: 56,
+                    title: Text(a.titulo.toUpperCase(), style: Tema.rotulo(18, cor: a.id == atual ? Tema.destaque : Tema.texto)),
                     selected: a.id == atual,
                     onTap: () {
                       Navigator.pop(c);

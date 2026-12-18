@@ -188,7 +188,7 @@ class _Indicadores extends StatelessWidget {
           const SizedBox(height: 3),
           ClipRRect(
             borderRadius: BorderRadius.circular(5),
-            child: LinearProgressIndicator(value: (pct / 100).clamp(0, 1).toDouble(), minHeight: 10, color: pct > 100 ? Cores.bad : cor),
+            child: BarraProgresso(valor: (pct / 100).clamp(0, 1).toDouble(), altura: 10, cor: pct > 100 ? Cores.bad : cor),
           ),
           Text('${durTxt(prog)} de ${durTxt(disp)} disponíveis', style: TextStyle(fontSize: 13, color: Theme.of(c).colorScheme.onSurfaceVariant)),
         ]),

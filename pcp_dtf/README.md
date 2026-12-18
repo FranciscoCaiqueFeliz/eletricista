@@ -66,11 +66,12 @@ flutter build macos $D        # Mac (rodar num Mac)
 flutter build ipa $D          # iPhone (precisa de Mac e conta de desenvolvedor Apple)
 ```
 
-## 4. Marca (nome, cores e logo)
+## 4. Marca (nome, cores, fontes e logo)
 
 Ainda não definidos. Para trocar:
 
-1. **Nome, cores e logo dentro do app:** edite só o arquivo [`lib/brand.dart`](lib/brand.dart).
+1. **Nome e logo dentro do app:** edite o arquivo [`lib/brand.dart`](lib/brand.dart).
+   **Cores e fontes:** ficam todas num só lugar, a classe `Tema` em [`lib/ui/theme.dart`](lib/ui/theme.dart). O visual atual é "street gráfico": fundo escuro, ciano, magenta e amarelo (as cores da tinta) só em destaques e situações, títulos em Anton e texto em Barlow (fontes livres, licença OFL, em `assets/fonts/`). Para trocar a fonte, coloque o arquivo em `assets/fonts/`, declare no `pubspec.yaml` e mude o nome em `Tema`.
    Para usar um logo em imagem, coloque o arquivo em `assets/brand/` (ex.: `assets/brand/logo.png`) e escreva o caminho em `logoAsset`.
 2. **Nome embaixo do ícone:** `android/app/src/main/AndroidManifest.xml` (`android:label`), `ios/Runner/Info.plist` (`CFBundleDisplayName`), `web/index.html` (`<title>`) e `web/manifest.json`.
 3. **Ícone do app:** coloque um PNG quadrado de 1024×1024 em `assets/brand/icone.png` e rode:
@@ -98,7 +99,8 @@ flutter_launcher_icons:
 
 ```
 lib/
-  brand.dart              marca (nome, cores, logo)
+  brand.dart              marca (nome e logo)
+  ui/theme.dart           tema: todas as cores e fontes
   config.dart             conexão com o Supabase
   main.dart               início do app
   core/                   regras de negócio, sem tela (testadas em test/)

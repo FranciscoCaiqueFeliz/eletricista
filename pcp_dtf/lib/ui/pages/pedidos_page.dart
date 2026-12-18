@@ -52,21 +52,40 @@ class _PedidosPageState extends State<PedidosPage> {
       if (lista.isEmpty) Text('Nenhum pedido ${q.isNotEmpty || filtro != 'todos' ? 'com esse filtro.' : 'cadastrado.'}'),
       for (final p in lista)
         Card(
-          margin: const EdgeInsets.only(bottom: 8),
-          child: ListTile(
+          margin: const EdgeInsets.only(bottom: 10),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
             onTap: () => abrirPedido(context, s, p.id),
-            title: Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
-              Text(p.codigo, style: const TextStyle(fontWeight: FontWeight.w800)),
-              tagStatusPedido(p.status, kStatusPedido[p.status] ?? p.status),
-              if (ctx.atrasa.containsKey(p.id)) const Tag('atrasa', tipo: 'bad'),
-              if (ctx.faltas.containsKey(p.id)) const Tag('falta material', tipo: 'warn'),
-              if (p.prioridade == 1) const Tag('prioridade alta', tipo: 'warn'),
-            ]),
-            subtitle: Text('${p.cliente}${p.descricao.isNotEmpty ? ' · ${p.descricao}' : ''}\n'
-                '${p.pecas} peças · prazo ${dmYmd(p.prazo)}'
-                '${ctx.fim[p.id] != null ? ' · fica pronto ${dmhm(ctx.fim[p.id])}' : ''}'),
-            isThreeLine: true,
-            trailing: const Icon(Icons.chevron_right),
+            child: IntrinsicHeight(
+              child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Container(
+                  color: Tema.superficie2,
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+                  alignment: Alignment.center,
+                  child: PrazoGrande(prazo: p.prazo, atrasa: ctx.atrasa.containsKey(p.id), concluido: p.status == 'concluido', tamanho: 36),
+                ),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 12, 6, 12),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
+                      Wrap(spacing: 8, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                        Text(p.codigo, style: Tema.titulo(22, cor: Tema.destaque)),
+                        tagStatusPedido(p.status, kStatusPedido[p.status] ?? p.status),
+                        if (ctx.atrasa.containsKey(p.id)) const Tag('atrasa', tipo: 'bad'),
+                        if (ctx.faltas.containsKey(p.id)) const Tag('falta material', tipo: 'warn'),
+                        if (p.prioridade == 1) const Tag('prioridade alta', tipo: 'warn'),
+                      ]),
+                      const SizedBox(height: 6),
+                      Text('${p.cliente}${p.descricao.isNotEmpty ? ' · ${p.descricao}' : ''}', style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w600)),
+                      const SizedBox(height: 2),
+                      Text('${p.pecas} peças${ctx.fim[p.id] != null ? ' · fica pronto ${dmhm(ctx.fim[p.id])}' : ''}',
+                          style: const TextStyle(fontSize: 14.5, color: Tema.textoFraco)),
+                    ]),
+                  ),
+                ),
+                const Padding(padding: EdgeInsets.only(right: 8), child: Icon(Icons.chevron_right, color: Tema.textoFraco)),
+              ]),
+            ),
           ),
         ),
     ]);

@@ -58,8 +58,8 @@ class PcpApp extends StatelessWidget {
         title: Brand.nome,
         debugShowCheckedModeBanner: false,
         scaffoldMessengerKey: mensageiro,
-        theme: temaApp(Brightness.light),
-        darkTheme: temaApp(Brightness.dark),
+        theme: temaApp(),
+        themeMode: ThemeMode.dark,
         locale: const Locale('pt', 'BR'),
         supportedLocales: const [Locale('pt', 'BR')],
         localizationsDelegates: const [

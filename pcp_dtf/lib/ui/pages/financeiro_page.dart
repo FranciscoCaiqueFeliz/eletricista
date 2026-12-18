@@ -182,7 +182,7 @@ class _Objetivo extends StatelessWidget {
             Text('Investimento de ${brl0(pr.investimento)}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
             Text(pr.invForma == 'avista' ? 'Pago à vista' : '${pr.invParcelas} parcelas de ${brl(pr.investimento / pr.invParcelas)} a partir de ${nomeMes(pr.inicio)}'),
             const SizedBox(height: 12),
-            LinearProgressIndicator(value: o.pctRec / 100, minHeight: 14, borderRadius: BorderRadius.circular(7), color: Cores.ok),
+            BarraProgresso(valor: o.pctRec / 100, altura: 14, cor: Cores.ok),
             const SizedBox(height: 6),
             Text('${pctTxt(o.pctRec)} recuperado · ${brl(o.recuperado)} de ${brl(pr.investimento)} · falta ${brl(o.falta)}'),
             Text('Parcelas pagas até agora: ${brl(o.pago)}', style: const TextStyle(fontSize: 13)),

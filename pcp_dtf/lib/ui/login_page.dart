@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../brand.dart';
 import '../data/repo.dart';
 import '../main.dart';
+import 'theme.dart';
 
 /// Tela de entrada. Com banco na nuvem: e-mail e senha (cada pessoa tem o seu login, e o papel
 /// — sócio ou operador — vem do cadastro no banco). Sem banco: escolhe o papel para testar.
@@ -46,11 +47,22 @@ class _LoginPageState extends State<LoginPage> {
               constraints: const BoxConstraints(maxWidth: 420),
               child: AutofillGroup(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                  const Center(child: BrandLogo(size: 72)),
-                  const SizedBox(height: 16),
-                  Text(Brand.nome, textAlign: TextAlign.center, style: t.headlineMedium?.copyWith(fontWeight: FontWeight.w800)),
-                  Text(Brand.slogan, textAlign: TextAlign.center, style: t.bodyMedium),
-                  const SizedBox(height: 28),
+                  const Align(alignment: Alignment.centerLeft, child: BrandLogo(size: 64)),
+                  const SizedBox(height: 22),
+                  if (Brand.prefixo.isNotEmpty) Text(Brand.prefixo, style: Tema.titulo(30, cor: Tema.destaque)),
+                  Text(Brand.nome.toUpperCase(), style: Tema.titulo(58).copyWith(height: .98)),
+                  const SizedBox(height: 12),
+                  const SizedBox(
+                    height: 6,
+                    child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                      Expanded(child: ColoredBox(color: Tema.ciano)),
+                      Expanded(child: ColoredBox(color: Tema.magenta)),
+                      Expanded(child: ColoredBox(color: Tema.amarelo)),
+                    ]),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(Brand.slogan.toUpperCase(), style: Tema.rotulo(17)),
+                  const SizedBox(height: 32),
                   if (nuvem) ...[
                     TextField(
                       controller: email,
@@ -73,25 +85,40 @@ class _LoginPageState extends State<LoginPage> {
                       ),
                     ),
                     const SizedBox(height: 16),
-                    FilledButton(onPressed: carregando ? null : () => _entrar(), child: Text(carregando ? 'Entrando…' : 'Entrar')),
+                    SizedBox(
+                        height: 56,
+                        child: FilledButton(
+                            onPressed: carregando ? null : () => _entrar(),
+                            child: Text(carregando ? 'ENTRANDO…' : 'ENTRAR', style: Tema.titulo(22, cor: Tema.textoSobreDestaque)))),
                     const SizedBox(height: 12),
                     Text('O acesso é criado pelos sócios. Esqueceu a senha? Peça para um sócio redefinir.',
                         textAlign: TextAlign.center, style: t.bodySmall),
                   ] else ...[
                     Container(
                       padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(color: Theme.of(context).colorScheme.surfaceContainerHigh, borderRadius: BorderRadius.circular(10)),
+                      decoration: BoxDecoration(
+                          color: Tema.superficie, borderRadius: BorderRadius.circular(Tema.raio), border: const Border(left: BorderSide(color: Tema.amarelo, width: 4))),
                       child: const Text('Modo demonstração: o banco na nuvem ainda não foi configurado, então os dados ficam só neste aparelho. '
                           'Escolha como quer entrar para testar.'),
                     ),
                     const SizedBox(height: 16),
-                    FilledButton.icon(
-                        onPressed: carregando ? null : () => _entrar(Papel.socio), icon: const Icon(Icons.business_center), label: const Text('Entrar como sócio')),
-                    const SizedBox(height: 10),
-                    OutlinedButton.icon(
-                        onPressed: carregando ? null : () => _entrar(Papel.operador), icon: const Icon(Icons.handyman), label: const Text('Entrar como operador')),
+                    SizedBox(
+                      height: 60,
+                      child: FilledButton.icon(
+                          onPressed: carregando ? null : () => _entrar(Papel.socio),
+                          icon: const Icon(Icons.business_center),
+                          label: Text('ENTRAR COMO SÓCIO', style: Tema.titulo(22, cor: Tema.textoSobreDestaque))),
+                    ),
+                    const SizedBox(height: 12),
+                    SizedBox(
+                      height: 60,
+                      child: OutlinedButton.icon(
+                          onPressed: carregando ? null : () => _entrar(Papel.operador),
+                          icon: const Icon(Icons.handyman),
+                          label: Text('ENTRAR COMO OPERADOR', style: Tema.titulo(22))),
+                    ),
                   ],
-                  if (erro != null) ...[const SizedBox(height: 12), Text(erro!, style: const TextStyle(color: Colors.red))],
+                  if (erro != null) ...[const SizedBox(height: 12), Text(erro!, style: const TextStyle(color: Cores.bad))],
                 ]),
               ),
             ),

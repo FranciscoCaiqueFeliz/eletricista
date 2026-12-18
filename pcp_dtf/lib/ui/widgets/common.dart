@@ -8,7 +8,7 @@ import '../theme.dart';
 
 bool telaLarga(BuildContext c) => MediaQuery.sizeOf(c).width >= 900;
 
-/// Etiqueta pequena e arredondada.
+/// Etiqueta curta, tipo adesivo (texto condensado em maiúsculas).
 class Tag extends StatelessWidget {
   final String texto;
   final String tipo; // '', bad, warn, ok
@@ -16,17 +16,20 @@ class Tag extends StatelessWidget {
   const Tag(this.texto, {super.key, this.tipo = '', this.cor});
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final (bg, fg) = switch (tipo) {
-      'bad' => (Cores.badBg, Cores.bad),
-      'warn' => (Cores.warnBg, Cores.warn),
-      'ok' => (Cores.okBg, Cores.ok),
-      _ => (cor?.withValues(alpha: .15) ?? cs.surfaceContainerHighest, cor ?? cs.onSurface),
+    final c = switch (tipo) {
+      'bad' => Cores.bad,
+      'warn' => Cores.warn,
+      'ok' => Cores.ok,
+      _ => cor,
     };
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(999)),
-      child: Text(texto, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: fg)),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: c == null ? Tema.superficie3 : Cores.fundoDe(c),
+        borderRadius: BorderRadius.circular(4),
+        border: Border.all(color: c?.withValues(alpha: .55) ?? Tema.linha),
+      ),
+      child: Text(texto.toUpperCase(), style: Tema.rotulo(12.5, cor: c ?? Tema.texto)),
     );
   }
 }
@@ -38,7 +41,7 @@ Tag tagStatusPedido(String status, String rotulo) => Tag(rotulo,
             ? 'ok'
             : '');
 
-/// Caixa de aviso.
+/// Caixa de aviso, com faixa colorida à esquerda.
 class Aviso extends StatelessWidget {
   final Widget child;
   final String tipo; // '', bad, warn
@@ -47,27 +50,30 @@ class Aviso extends StatelessWidget {
   factory Aviso.texto(String t, {String tipo = '', VoidCallback? onFechar}) => Aviso(tipo: tipo, onFechar: onFechar, child: Text(t));
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final escuro = Theme.of(context).brightness == Brightness.dark;
-    final bg = switch (tipo) {
-      'bad' => escuro ? const Color(0xFF3A1512) : Cores.badBg,
-      'warn' => escuro ? const Color(0xFF33270E) : Cores.warnBg,
-      _ => cs.surfaceContainerHigh,
+    final c = switch (tipo) {
+      'bad' => Cores.bad,
+      'warn' => Cores.warn,
+      'ok' => Cores.ok,
+      _ => null,
     };
     return Container(
       width: double.infinity,
       margin: const EdgeInsets.symmetric(vertical: 6),
       padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
-      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(10)),
+      decoration: BoxDecoration(
+        color: c == null ? Tema.superficie2 : Cores.fundoDe(c),
+        borderRadius: BorderRadius.circular(Tema.raio),
+        border: Border(left: BorderSide(color: c ?? Tema.linhaForte, width: 4)),
+      ),
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Expanded(child: DefaultTextStyle.merge(style: const TextStyle(fontSize: 15), child: child)),
+        Expanded(child: DefaultTextStyle.merge(style: const TextStyle(fontSize: 15.5, color: Tema.texto), child: child)),
         if (onFechar != null) IconButton(onPressed: onFechar, icon: const Icon(Icons.close, size: 18), tooltip: 'Fechar', visualDensity: VisualDensity.compact),
       ]),
     );
   }
 }
 
-/// Cartão com um número grande.
+/// Cartão com um número grande (estilo pôster).
 class NumCard extends StatelessWidget {
   final String titulo, valor;
   final String? nota;
@@ -77,18 +83,100 @@ class NumCard extends StatelessWidget {
   const NumCard({super.key, required this.titulo, required this.valor, this.nota, this.ruim = false, this.cor, this.extra});
   @override
   Widget build(BuildContext context) {
-    final t = Theme.of(context).textTheme;
+    final c = ruim ? Cores.bad : cor;
     return Card(
-      child: Padding(
+      child: Container(
+        decoration: c == null ? null : BoxDecoration(border: Border(top: BorderSide(color: c, width: 3))),
         padding: const EdgeInsets.all(14),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(titulo, style: t.titleSmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
-          const SizedBox(height: 6),
-          Text(valor, style: t.headlineMedium?.copyWith(fontWeight: FontWeight.w800, color: ruim ? Cores.bad : cor)),
-          if (nota != null) ...[const SizedBox(height: 4), Text(nota!, style: t.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant))],
-          if (extra != null) ...[const SizedBox(height: 6), extra!],
+          Text(titulo.toUpperCase(), style: Tema.rotulo(13.5)),
+          const SizedBox(height: 8),
+          FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(valor, style: Tema.numero(36, cor: c))),
+          if (nota != null) ...[const SizedBox(height: 6), Text(nota!, style: const TextStyle(fontSize: 13.5, color: Tema.textoFraco))],
+          if (extra != null) ...[const SizedBox(height: 8), extra!],
         ]),
       ),
+    );
+  }
+}
+
+/// Barra de progresso que anda até o valor novo (animada).
+class BarraProgresso extends StatelessWidget {
+  final double valor; // 0..1
+  final Color? cor;
+  final double altura;
+  const BarraProgresso({super.key, required this.valor, this.cor, this.altura = 10});
+  @override
+  Widget build(BuildContext context) {
+    final v = valor.isNaN ? 0.0 : valor.clamp(0.0, 1.0);
+    final c = cor ?? Tema.ciano;
+    final semMov = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    return Semantics(
+      value: '${(v * 100).round()}%',
+      child: Container(
+        height: altura,
+        width: double.infinity,
+        decoration: BoxDecoration(color: Tema.superficie3, borderRadius: BorderRadius.circular(altura)),
+        clipBehavior: Clip.antiAlias,
+        child: TweenAnimationBuilder<double>(
+          tween: Tween(begin: 0, end: v),
+          duration: semMov ? Duration.zero : const Duration(milliseconds: 900),
+          curve: Tema.curva,
+          builder: (c2, x, _) => FractionallySizedBox(
+            alignment: Alignment.centerLeft,
+            widthFactor: x,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(altura),
+                gradient: LinearGradient(colors: [c.withValues(alpha: .75), c]),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Prazo em número grande: dia, mês e quantos dias faltam.
+/// Magenta = vencido ou vai atrasar; amarelo = vence em até 2 dias.
+class PrazoGrande extends StatelessWidget {
+  final String? prazo; // YYYY-MM-DD
+  final bool atrasa, concluido;
+  final double tamanho;
+  const PrazoGrande({super.key, required this.prazo, this.atrasa = false, this.concluido = false, this.tamanho = 34});
+  @override
+  Widget build(BuildContext context) {
+    final t = parseYmd(prazo);
+    if (t == null) {
+      return SizedBox(width: tamanho * 1.6, child: Text('SEM\nPRAZO', textAlign: TextAlign.center, style: Tema.rotulo(12)));
+    }
+    final d = dt(t);
+    final dias = ((t - sod(agoraMs())) / kDiaMs).round();
+    final cor = concluido
+        ? Tema.textoFraco
+        : atrasa || dias < 0
+            ? Tema.ruim
+            : dias <= 2
+                ? Tema.aviso
+                : Tema.texto;
+    final falta = concluido
+        ? 'ENTREGUE'
+        : dias < 0
+            ? '${-dias}D ATRASO'
+            : dias == 0
+                ? 'HOJE'
+                : dias == 1
+                    ? 'AMANHÃ'
+                    : '$dias DIAS';
+    return SizedBox(
+      width: tamanho * 1.75,
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Text(d.day.toString().padLeft(2, '0'), style: Tema.numero(tamanho, cor: cor)),
+        Text(kMeses[d.month - 1].substring(0, 3).toUpperCase(), style: Tema.rotulo(tamanho * .36, cor: cor)),
+        const SizedBox(height: 2),
+        FittedBox(child: Text(falta, style: Tema.rotulo(tamanho * .32, cor: concluido ? Tema.textoFraco : cor == Tema.texto ? Tema.textoFraco : cor))),
+      ]),
     );
   }
 }
@@ -106,28 +194,48 @@ class Grade extends StatelessWidget {
       });
 }
 
-/// Cabeçalho de seção com ações à direita.
+/// Cabeçalho de tela: título grande de pôster, com ações à direita.
 class Cabecalho extends StatelessWidget {
   final String titulo;
   final List<Widget> acoes;
   final Widget? sub;
   const Cabecalho(this.titulo, {super.key, this.acoes = const [], this.sub});
   @override
+  Widget build(BuildContext context) {
+    final grande = MediaQuery.sizeOf(context).width >= 600;
+    return Padding(
+      padding: const EdgeInsets.only(top: 10, bottom: 14),
+      child: Wrap(
+        spacing: 10,
+        runSpacing: 10,
+        crossAxisAlignment: WrapCrossAlignment.end,
+        alignment: WrapAlignment.spaceBetween,
+        children: [
+          Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+            Text(titulo.toUpperCase(), style: Tema.titulo(grande ? 42 : 32)),
+            const SizedBox(height: 6),
+            Container(width: 56, height: 4, color: Tema.destaque),
+            if (sub != null) ...[const SizedBox(height: 8), DefaultTextStyle.merge(style: const TextStyle(color: Tema.textoFraco), child: sub!)],
+          ]),
+          if (acoes.isNotEmpty) Wrap(spacing: 8, runSpacing: 8, children: acoes),
+        ],
+      ),
+    );
+  }
+}
+
+/// Título de seção dentro de uma tela.
+class Secao extends StatelessWidget {
+  final String titulo;
+  final Widget? fim;
+  const Secao(this.titulo, {super.key, this.fim});
+  @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.only(top: 8, bottom: 10),
-        child: Wrap(
-          spacing: 10,
-          runSpacing: 8,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          alignment: WrapAlignment.spaceBetween,
-          children: [
-            Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-              Text(titulo, style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
-              ?sub,
-            ]),
-            if (acoes.isNotEmpty) Wrap(spacing: 8, runSpacing: 8, children: acoes),
-          ],
-        ),
+        padding: const EdgeInsets.only(top: 22, bottom: 10),
+        child: Row(children: [
+          Text(titulo.toUpperCase(), style: Tema.titulo(24)),
+          if (fim != null) ...[const SizedBox(width: 10), fim!],
+        ]),
       );
 }
 
@@ -142,9 +250,9 @@ class Vazio extends StatelessWidget {
           child: Padding(
             padding: const EdgeInsets.all(32),
             child: Column(mainAxisSize: MainAxisSize.min, children: [
-              Text(titulo, style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800), textAlign: TextAlign.center),
-              const SizedBox(height: 8),
-              Text(texto, textAlign: TextAlign.center, style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
+              Text(titulo.toUpperCase(), style: Tema.titulo(34), textAlign: TextAlign.center),
+              const SizedBox(height: 10),
+              Text(texto, textAlign: TextAlign.center, style: const TextStyle(color: Tema.textoFraco, fontSize: 16)),
               if (acao != null) ...[const SizedBox(height: 16), acao!],
             ]),
           ),
@@ -158,7 +266,7 @@ class Bolinha extends StatelessWidget {
   const Bolinha(this.cor, {super.key, this.size = 12});
   @override
   Widget build(BuildContext context) => Container(
-      width: size, height: size, margin: const EdgeInsets.only(right: 6), decoration: BoxDecoration(color: cor, borderRadius: BorderRadius.circular(3)));
+      width: size, height: size, margin: const EdgeInsets.only(right: 6), decoration: BoxDecoration(color: cor, borderRadius: BorderRadius.circular(2)));
 }
 
 /// Página rolável com largura máxima confortável.
@@ -185,11 +293,18 @@ Future<T?> abrirPainel<T>(BuildContext context, Widget Function(BuildContext) bu
       context: context,
       barrierDismissible: true,
       barrierLabel: 'Fechar',
-      barrierColor: Colors.black38,
+      barrierColor: Colors.black54,
+      transitionDuration: Tema.duracao,
+      transitionBuilder: (c, a, a2, ch) => SlideTransition(
+        position: Tween(begin: const Offset(.08, 0), end: Offset.zero).animate(CurvedAnimation(parent: a, curve: Tema.curva)),
+        child: FadeTransition(opacity: a, child: ch),
+      ),
       pageBuilder: (c, a1, a2) => Align(
         alignment: Alignment.centerRight,
         child: Material(
-          elevation: 8,
+          color: Tema.fundo,
+          elevation: 0,
+          shape: const Border(left: BorderSide(color: Tema.linhaForte)),
           child: SizedBox(width: 640, height: double.infinity, child: builder(c)),
         ),
       ),
@@ -206,7 +321,7 @@ class Painel extends StatelessWidget {
   const Painel({super.key, required this.titulo, required this.children, this.rodape = const []});
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: Text(titulo, style: const TextStyle(fontWeight: FontWeight.w800)), automaticallyImplyLeading: false, actions: [
+        appBar: AppBar(title: Text(titulo.toUpperCase()), automaticallyImplyLeading: false, actions: [
           IconButton(onPressed: () => Navigator.of(context).maybePop(), icon: const Icon(Icons.close), tooltip: 'Fechar'),
         ]),
         body: SafeArea(
@@ -219,7 +334,7 @@ class Painel extends StatelessWidget {
             ),
             if (rodape.isNotEmpty)
               Container(
-                decoration: BoxDecoration(border: Border(top: BorderSide(color: Theme.of(context).colorScheme.outlineVariant))),
+                decoration: const BoxDecoration(color: Tema.superficie, border: Border(top: BorderSide(color: Tema.linha))),
                 padding: const EdgeInsets.all(12),
                 child: Wrap(spacing: 10, runSpacing: 10, children: rodape),
               ),
@@ -239,10 +354,10 @@ class Grupo extends StatelessWidget {
   const Grupo(this.titulo, {super.key, required this.children});
   @override
   Widget build(BuildContext context) => Container(
-        decoration: BoxDecoration(border: Border.all(color: Theme.of(context).colorScheme.outlineVariant), borderRadius: BorderRadius.circular(10)),
+        decoration: BoxDecoration(color: Tema.superficie, border: Border.all(color: Tema.linha), borderRadius: BorderRadius.circular(Tema.raio)),
         padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text(titulo, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+          Text(titulo.toUpperCase(), style: Tema.rotulo(15, cor: Tema.texto)),
           const SizedBox(height: 10),
           ..._espacar(children, 10),
         ]),
@@ -431,7 +546,7 @@ Future<bool> confirmar(BuildContext context, String texto, {String sim = 'Sim', 
       actions: [
         TextButton(onPressed: () => Navigator.pop(c, false), child: Text(nao)),
         FilledButton(
-            style: perigo ? FilledButton.styleFrom(backgroundColor: Cores.bad, foregroundColor: Colors.white) : null,
+            style: perigo ? FilledButton.styleFrom(backgroundColor: Cores.bad, foregroundColor: Tema.textoSobreDestaque) : null,
             onPressed: () => Navigator.pop(c, true),
             child: Text(sim)),
       ],
