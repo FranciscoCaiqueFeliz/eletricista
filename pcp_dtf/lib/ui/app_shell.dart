@@ -75,7 +75,7 @@ class _AppShellState extends State<AppShell> {
       corpo = Vazio(
         titulo: 'Vamos começar',
         texto: s.socio
-            ? 'Ainda não há máquinas cadastradas. Use a configuração padrão (1 Epson L1800 para DTF, 2 prensas, operador Murilo Couto, '
+            ? 'Ainda não há máquinas cadastradas. Use a configuração padrão (1 Epson SureColor T3170 de bobina 60 cm para DTF, 2 prensas, operador Murilo Couto, '
                 'turno 08:00–17:00). Depois dá para ajustar tudo em Máquinas e tempos.'
             : 'Os sócios ainda não configuraram as máquinas. Peça para um deles entrar e fazer a configuração inicial.',
         acao: s.socio ? FilledButton(onPressed: s.seed, child: const Text('Começar com a configuração padrão')) : null,

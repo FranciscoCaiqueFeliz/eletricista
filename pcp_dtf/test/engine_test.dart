@@ -23,7 +23,9 @@ void main() {
     final d = demanda(p, e.config);
     expect(d.areaCm2, 30 * (100 + 750));
     expect(d.aplicacoesTotal, 60);
-    expect(d.metrosFilme, r2(25500 / 2800 * 1.15));
+    expect(d.metrosFilme, r2(25500 / 5800 * 1.10)); // filme de 60 cm (58 úteis) + 10% de perda
+    // impressora: setup 15 + 15 min/m × 4,84 m = 87,6 -> 90
+    expect(duracaoEtapa(p, e.etapas[1], e.maquinas[0], e.config), 90);
     // prensa: setup 10 + 1 min × 60 aplicações = 70 -> 70 (múltiplo de 5)
     expect(duracaoEtapa(p, e.etapas[4], e.maquinas[1], e.config), 70);
   });
@@ -63,11 +65,11 @@ void main() {
     e.itensEstoque = ex.itens;
     e.movimentos = ex.movimentos;
     final s = saldos(e);
-    final filme = s.firstWhere((x) => x.item.id == 'it_filme_dtf_30');
+    final filme = s.firstWhere((x) => x.item.id == 'it_filme_dtf_60');
     expect(filme.saldo, 82.5); // ajuste de inventário substitui o saldo
     expect(filme.reservado, greaterThan(0));
     final baixa = baixarPedido(e, 'p_ex1', agora);
-    expect(baixa.single.itemId, 'it_filme_dtf_30');
+    expect(baixa.single.itemId, 'it_filme_dtf_60');
     e.movimentos = [...e.movimentos, ...baixa];
     expect(baixarPedido(e, 'p_ex1', agora), isEmpty, reason: 'não duplica a baixa');
   });

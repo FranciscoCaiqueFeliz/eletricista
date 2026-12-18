@@ -2,7 +2,7 @@
 
 App de planejamento e controle da produção de uma estamparia DTF, para **celular (Android/iPhone)**, **computador (Windows/Mac/Linux)** e **navegador**.
 
-- **Programação por máquina** com gráfico **Gantt** (1 operador, Epson L1800, 2 prensas): programa sozinho e deixa arrastar barras para mudar horário ou máquina (no celular: segure e arraste).
+- **Programação por máquina** com gráfico **Gantt** (1 operador, Epson SureColor T3170 de bobina 60 cm adaptada para DTF, 2 prensas): programa sozinho e deixa arrastar barras para mudar horário ou máquina (no celular: segure e arraste).
 - **Pedidos**, **tempos editáveis** por etapa e por máquina, turno e pausas.
 - **Estoque** (estampas prontas, camisetas, bonés, insumos): entradas, saídas, ajustes, reservas por pedido e baixa automática ao concluir.
 - **Produtos**: catálogo do que vocês vendem (peça base do estoque, estampas, etapas, preço e preço para 50+ peças, custo e sobra por peça). No pedido, escolher o produto já preenche tudo e o preço de venda.

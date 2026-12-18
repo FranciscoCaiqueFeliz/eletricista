@@ -37,9 +37,9 @@ class Janela {
 
 class Filme {
   double larguraUtilCm, perdaPct;
-  Filme({this.larguraUtilCm = 28, this.perdaPct = 15});
+  Filme({this.larguraUtilCm = 58, this.perdaPct = 10});
   factory Filme.fromJson(Map<String, dynamic> j) =>
-      Filme(larguraUtilCm: toD(j['larguraUtilCm'], 28), perdaPct: toD(j['perdaPct'], 15));
+      Filme(larguraUtilCm: toD(j['larguraUtilCm'], 58), perdaPct: toD(j['perdaPct'], 10));
   Map<String, dynamic> toJson() => {'larguraUtilCm': larguraUtilCm, 'perdaPct': perdaPct};
 }
 
@@ -823,7 +823,7 @@ class FinParams implements Doc {
     'salarioAuto': true,
     'metaLucroMensal': 0.0,
     'metaMeses': 12.0,
-    'filmeRm': 35.0,
+    'filmeRm': 14.0,
     'tintaMlM2': 40.0,
     'tintaRL': 120.0,
     'poGM2': 25.0,

@@ -169,7 +169,7 @@ Movimento novoMovimento({required String itemId, required String tipo, required 
     item('it_cam_bra_g', 'Camiseta algodão branca G', 'produto', 'un', 15),
     item('it_bone_trucker_pre', 'Boné trucker preto', 'produto', 'un', 10),
     item('it_xicara_bra_325', 'Xícara branca 325 ml', 'produto', 'un', 12),
-    item('it_filme_dtf_30', 'Filme DTF 30 cm', 'insumo', 'm', 20, 'filme', 'Rolo 30 cm × 100 m'),
+    item('it_filme_dtf_60', 'Filme DTF 60 cm', 'insumo', 'm', 20, 'filme', 'Rolo 60 cm × 100 m'),
     item('it_po_dtf', 'Pó DTF (hot melt)', 'insumo', 'kg', 1),
     item('it_tinta_bra_dtf', 'Tinta branca DTF', 'insumo', 'L', 0.5),
     item('it_est_padaria_frente', 'Estampa logo Padaria – frente 10×10', 'estampa', 'un', 0),
@@ -182,7 +182,7 @@ Movimento novoMovimento({required String itemId, required String tipo, required 
   }
 
   final movs = [
-    mov('it_filme_dtf_30', 'entrada', 100, dia(14, 10), 'NF 4821 – rolo filme DTF 30 cm × 100 m'),
+    mov('it_filme_dtf_60', 'entrada', 100, dia(14, 10), 'NF 4821 – rolo filme DTF 60 cm × 100 m'),
     mov('it_po_dtf', 'entrada', 2, dia(14, 10), 'NF 4821 – pó DTF 1 kg × 2'),
     mov('it_tinta_bra_dtf', 'entrada', 1, dia(14, 10), 'NF 4821 – tinta branca 1 L'),
     mov('it_cam_pre_p', 'entrada', 20, dia(12, 14), 'NF 10377 – malharia Sorocaba'),
@@ -196,7 +196,7 @@ Movimento novoMovimento({required String itemId, required String tipo, required 
     mov('it_est_padaria_frente', 'entrada', 40, dia(7, 16), 'Sobra impressa do pedido anterior da padaria'),
     mov('it_est_auto_center_costas', 'entrada', 25, dia(5, 15), 'Filme impresso antecipado – Auto Center'),
     mov('it_cam_pre_m', 'saida', 4, dia(4, 10), 'Peças com defeito devolvidas ao fornecedor'),
-    mov('it_filme_dtf_30', 'ajuste', 82.5, dia(3, 17), 'Inventário: medição do rolo'),
+    mov('it_filme_dtf_60', 'ajuste', 82.5, dia(3, 17), 'Inventário: medição do rolo'),
     mov('it_po_dtf', 'entrada', 1, dia(2, 9), 'NF 4902 – pó DTF 1 kg'),
   ];
   return (itens: itens, movimentos: movs);

@@ -85,7 +85,7 @@ Map<String, List<Doc>> historicoExemplo(int agora) {
   ]) {
     entrada(it, q, d0, 'NF 9981 – compra do mês (malharia Sorocaba)');
   }
-  entrada('it_filme_dtf_30', 100, d0, 'NF 4710 – rolo filme DTF 30 cm × 100 m');
+  entrada('it_filme_dtf_60', 100, d0, 'NF 4710 – rolo filme DTF 60 cm × 100 m');
   entrada('it_po_dtf', 2, d0, 'NF 4710 – pó DTF');
   entrada('it_tinta_bra_dtf', 1, d0, 'NF 4710 – tinta branca');
 
@@ -250,7 +250,7 @@ Map<String, List<Doc>> historicoExemplo(int agora) {
       ('it_cam_pre_p', 16.5), ('it_cam_pre_m', 16.5), ('it_cam_pre_g', 17.5),
       ('it_cam_bra_p', 15.0), ('it_cam_bra_m', 15.0), ('it_cam_bra_g', 16.0),
       ('it_bone_trucker_pre', 14.0), ('it_xicara_bra_325', 9.5),
-      ('it_po_dtf', 90.0), ('it_tinta_bra_dtf', 120.0),
+      ('it_filme_dtf_60', 14.0), ('it_po_dtf', 90.0), ('it_tinta_bra_dtf', 120.0),
       ('it_est_padaria_frente', 1.2), ('it_est_auto_center_costas', 3.5),
     ])
       FinCusto(id: id, custoUnit: v),

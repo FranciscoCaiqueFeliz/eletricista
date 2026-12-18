@@ -53,12 +53,12 @@ class Estado {
 }
 
 // ---------------------------------------------------------------- estado inicial
-/// Configuração padrão: 1 Epson L1800 (DTF), 2 prensas, operador Murilo Couto, turno 08–17.
+/// Configuração padrão: 1 Epson SureColor T3170 (bobina 60 cm, adaptada para DTF), 2 prensas, operador Murilo Couto, turno 08–17.
 Estado estadoInicial() => Estado(
       config: Config.padrao(),
       operadores: [Operador(id: 'op1', nome: 'Murilo Couto')],
       maquinas: [
-        Maquina(id: 'imp1', nome: 'Epson L1800 (DTF)', tipo: 'impressora', cor: '#1f6feb', cargaOperador: 0.2, tempos: Tempos(setupMin: 10, porMetroMin: 20)),
+        Maquina(id: 'imp1', nome: 'Epson SureColor T3170 – bobina 24" (DTF)', tipo: 'impressora', cor: '#1f6feb', cargaOperador: 0.2, tempos: Tempos(setupMin: 15, porMetroMin: 15)),
         Maquina(id: 'pr1', nome: 'Prensa 1', tipo: 'prensa', cor: '#d9480f', cargaOperador: 0.5, tempos: Tempos(setupMin: 10, porAplicacaoMin: 1.0)),
         Maquina(id: 'pr2', nome: 'Prensa 2', tipo: 'prensa', cor: '#2f9e44', cargaOperador: 0.5, tempos: Tempos(setupMin: 10, porAplicacaoMin: 1.0)),
       ],
@@ -99,7 +99,7 @@ Demanda demanda(Pedido p, Config config) {
   final pecas = p.pecas;
   final soma = p.aplicacoes.fold<double>(0, (s, a) => s + a.larguraCm * a.alturaCm);
   final area = pecas * soma;
-  final largura = config.filme.larguraUtilCm > 0 ? config.filme.larguraUtilCm : 28;
+  final largura = config.filme.larguraUtilCm > 0 ? config.filme.larguraUtilCm : 58;
   final metros = r2(area / (largura * 100) * (1 + config.filme.perdaPct / 100));
   return Demanda(area, metros, pecas * p.aplicacoes.length);
 }

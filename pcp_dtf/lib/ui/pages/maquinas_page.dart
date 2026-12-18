@@ -294,7 +294,7 @@ class _FilmeState extends State<_Filme> {
           padding: const EdgeInsets.all(14),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Linha(children: [
-              CampoNum(rotulo: 'Largura útil do filme', sufixo: 'cm', valor: c.filme.larguraUtilCm, onChanged: (v) => setState(() { c.filme.larguraUtilCm = v ?? 28; mudou = true; })),
+              CampoNum(rotulo: 'Largura útil do filme', sufixo: 'cm', valor: c.filme.larguraUtilCm, onChanged: (v) => setState(() { c.filme.larguraUtilCm = v ?? 58; mudou = true; })),
               CampoNum(rotulo: 'Perda / espaçamento', sufixo: '%', valor: c.filme.perdaPct, onChanged: (v) => setState(() { c.filme.perdaPct = v ?? 15; mudou = true; })),
               CampoEscolha<int>(
                   rotulo: 'Precisão da agenda',
