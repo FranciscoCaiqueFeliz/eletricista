@@ -35,6 +35,7 @@ class Tag extends StatelessWidget {
 }
 
 Tag tagStatusPedido(String status, String rotulo) => Tag(rotulo,
+    cor: status == 'orcamento' ? Tema.texto : null,
     tipo: status == 'em_producao'
         ? 'warn'
         : status == 'concluido'

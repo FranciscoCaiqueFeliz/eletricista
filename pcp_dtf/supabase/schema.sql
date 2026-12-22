@@ -5,7 +5,7 @@
 -- Quem pode o quê:
 --   * sócios (perfis.papel = 'socio'): tudo;
 --   * operador: lê e grava a produção (pedidos, operações, estoque, marcos);
---     só lê máquinas, etapas, turno e operadores; NÃO vê produtos (têm preço), clientes, datas comerciais nem o financeiro.
+--     só lê máquinas, etapas, turno e operadores; NÃO vê produtos e mockups (têm preço), clientes, datas comerciais nem o financeiro.
 
 -- ------------------------------------------------------------------ perfis
 create table if not exists public.perfis (
@@ -33,7 +33,7 @@ declare
   t text;
   producao text[] := array['pedidos', 'ops', 'itens_estoque', 'movimentos', 'marcos'];
   cadastro text[] := array['config', 'operadores', 'maquinas', 'etapas'];
-  restritas text[] := array['produtos', 'clientes', 'datas_comerciais', 'fin_despesas', 'fin_vendas', 'fin_custos', 'fin_config'];
+  restritas text[] := array['produtos', 'clientes', 'datas_comerciais', 'fin_despesas', 'fin_vendas', 'fin_custos', 'fin_config', 'mockups'];
 begin
   foreach t in array producao || cadastro || restritas loop
     execute format('create table if not exists public.%I (
@@ -69,7 +69,7 @@ begin
     execute format('create policy apagar on public.%I for delete to authenticated using (public.is_socio())', t);
   end loop;
 
-  -- Clientes, datas comerciais e financeiro: só sócios.
+  -- Clientes, datas comerciais, financeiro e mockups (têm o preço do orçamento): só sócios.
   foreach t in array restritas loop
     execute format('create policy ler on public.%I for select to authenticated using (public.is_socio())', t);
     execute format('create policy gravar on public.%I for insert to authenticated with check (public.is_socio())', t);
@@ -84,6 +84,24 @@ begin
     end if;
   end loop;
 end $$;
+
+-- ------------------------------------------------------------------ arquivos dos mockups (Storage)
+-- Bucket privado com os logos e as prévias. Quem está logado lê; só sócios gravam, trocam e apagam.
+insert into storage.buckets (id, name, public) values ('mockups', 'mockups', false)
+on conflict (id) do update set public = false;
+
+drop policy if exists mockups_ler on storage.objects;
+create policy mockups_ler on storage.objects for select to authenticated
+  using (bucket_id = 'mockups');
+drop policy if exists mockups_gravar on storage.objects;
+create policy mockups_gravar on storage.objects for insert to authenticated
+  with check (bucket_id = 'mockups' and public.is_socio());
+drop policy if exists mockups_alterar on storage.objects;
+create policy mockups_alterar on storage.objects for update to authenticated
+  using (bucket_id = 'mockups' and public.is_socio()) with check (bucket_id = 'mockups' and public.is_socio());
+drop policy if exists mockups_apagar on storage.objects;
+create policy mockups_apagar on storage.objects for delete to authenticated
+  using (bucket_id = 'mockups' and public.is_socio());
 
 -- ------------------------------------------------------------------ usuários
 -- 1) Crie as contas em Authentication > Users > "Add user" (e-mail e senha),

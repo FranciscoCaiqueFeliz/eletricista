@@ -29,7 +29,10 @@ class _Comemoracao extends StatefulWidget {
 }
 
 class _ComemoracaoState extends State<_Comemoracao> with SingleTickerProviderStateMixin {
-  late final AnimationController c = AnimationController(vsync: this, duration: Duration(milliseconds: widget.semMovimento ? 900 : 1300));
+  late final AnimationController c = AnimationController(
+      vsync: this,
+      animationBehavior: AnimationBehavior.preserve, // com "reduzir movimento" o Flutter encurtaria para um piscar; aqui o texto só fica parado
+      duration: Duration(milliseconds: widget.semMovimento ? 900 : 1300));
   late final List<_Gota> gotas;
 
   @override
@@ -82,8 +85,11 @@ class _ComemoracaoState extends State<_Comemoracao> with SingleTickerProviderSta
                         Container(
                           padding: const EdgeInsets.fromLTRB(26, 10, 26, 14),
                           color: Tema.destaque,
-                          child: Text(widget.texto,
-                              style: Tema.titulo(76, cor: Tema.textoSobreDestaque).copyWith(decoration: TextDecoration.none)),
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown, // palavra comprida no celular encolhe em vez de quebrar
+                            child: Text(widget.texto,
+                                softWrap: false, style: Tema.titulo(76, cor: Tema.textoSobreDestaque).copyWith(decoration: TextDecoration.none)),
+                          ),
                         ),
                         if (widget.sub != null)
                           Container(

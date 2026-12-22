@@ -8,7 +8,8 @@ import 'package:material_ui/material_ui.dart';
 import 'ui/theme.dart';
 
 class Brand {
-  /// Nome que aparece no topo, na tela de login e na aba do navegador.
+  /// PROVISÓRIO até a marca sair. Aparece no topo, na tela de login, na aba do navegador
+  /// e na imagem do mockup que vai para o cliente.
   static const String nome = 'Estamparia DTF';
 
   /// Linha curta embaixo do nome no login.
@@ -16,6 +17,9 @@ class Brand {
 
   /// Texto curto mostrado no topo antes do nome (ex.: "PCP"). Deixe '' para não mostrar.
   static const String prefixo = 'PCP';
+
+  /// Frase no rodapé da imagem do mockup que vai para o cliente.
+  static const String avisoMockup = 'Prévia ilustrativa: a cor pode variar';
 
   /// Logo: coloque o arquivo em assets/brand/ e escreva o caminho aqui
   /// (ex.: 'assets/brand/logo.png'). Deixe null para usar o logo de texto provisório.

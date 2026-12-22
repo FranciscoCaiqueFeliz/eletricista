@@ -6,10 +6,12 @@ import '../../core/estoque.dart' as est;
 import '../../core/marcos.dart';
 import '../../core/models.dart';
 import '../../core/util.dart';
-import '../../data/repo.dart';
+import '../../data/repo.dart' show Col;
 import '../../main.dart';
 import '../../state/app_state.dart';
+import '../mockup/rascunho.dart' show abrirNoMockup;
 import '../theme.dart';
+import '../widgets/comemoracao.dart';
 import '../widgets/common.dart';
 import 'produtos_page.dart' show abrirProduto;
 import 'clientes_page.dart' show abrirCliente;
@@ -37,6 +39,7 @@ class _PedidosPageState extends State<PedidosPage> {
       final c = (a.prazo ?? '9').compareTo(b.prazo ?? '9');
       return c != 0 ? c : a.codigo.compareTo(b.codigo);
     });
+    final orcamentos = s.pedidos.where((p) => p.status == 'orcamento').length;
     return Pagina(children: [
       Cabecalho('Pedidos', acoes: [FilledButton.icon(onPressed: () => abrirPedido(context, s, null), icon: const Icon(Icons.add), label: const Text('Novo pedido'))]),
       Linha(min: 220, children: [
@@ -44,10 +47,22 @@ class _PedidosPageState extends State<PedidosPage> {
         CampoEscolha<String>(
           rotulo: 'Situação',
           valor: filtro,
-          opcoes: {'ativos': 'Em aberto', 'todos': 'Todos', ...kStatusPedido},
+          opcoes: {'ativos': 'Em aberto', 'todos': 'Todos', ...kStatusPedido, 'orcamento': 'Orçamentos ($orcamentos)'},
           onChanged: (v) => setState(() => filtro = v ?? 'ativos'),
         ),
       ]),
+      if (orcamentos > 0 || filtro == 'orcamento') ...[
+        const SizedBox(height: 10),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: FilterChip(
+            label: Text('Orçamentos ($orcamentos)'),
+            materialTapTargetSize: MaterialTapTargetSize.padded,
+            selected: filtro == 'orcamento',
+            onSelected: (v) => setState(() => filtro = v ? 'orcamento' : 'ativos'),
+          ),
+        ),
+      ],
       const SizedBox(height: 12),
       if (lista.isEmpty) Text('Nenhum pedido ${q.isNotEmpty || filtro != 'todos' ? 'com esse filtro.' : 'cadastrado.'}'),
       for (final p in lista)
@@ -80,6 +95,7 @@ class _PedidosPageState extends State<PedidosPage> {
                       const SizedBox(height: 2),
                       Text('${p.pecas} peças${ctx.fim[p.id] != null ? ' · fica pronto ${dmhm(ctx.fim[p.id])}' : ''}',
                           style: const TextStyle(fontSize: 14.5, color: Tema.textoFraco)),
+                      if (p.status == 'orcamento') _RespostaOrcamento(s: s, p: p),
                     ]),
                   ),
                 ),
@@ -92,7 +108,61 @@ class _PedidosPageState extends State<PedidosPage> {
   }
 }
 
+/// Aprovar ou recusar, no cartão do orçamento.
+class _RespostaOrcamento extends StatelessWidget {
+  final AppState s;
+  final Pedido p;
+  const _RespostaOrcamento({required this.s, required this.p});
+  @override
+  Widget build(BuildContext context) {
+    final m = s.mockup(p.id);
+    if (m == null) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: Text(
+            !s.socio
+                ? 'Esperando a resposta do cliente.'
+                : s.falhouAoLer(Col.mockups)
+                    ? 'Não foi possível ler o mockup. Confira a internet e abra o app de novo.'
+                    : s.leu(Col.mockups)
+                        ? 'O mockup deste orçamento não foi encontrado. Refaça o orçamento na aba Mockup.'
+                        : 'Carregando o mockup…',
+            style: const TextStyle(fontSize: 14.5, color: Tema.textoFraco)),
+      );
+    }
+    final o = s.orcamentoDe(m);
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const SizedBox(height: 10),
+      Text(brl(o.total), style: Tema.numero(24)),
+      const SizedBox(height: 4),
+      Text('${brl(o.precoUnit)} por peça', style: const TextStyle(fontSize: 14.5, color: Tema.textoFraco)),
+      const SizedBox(height: 10),
+      Wrap(spacing: 10, runSpacing: 8, children: [
+        FilledButton(
+          style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
+          onPressed: () async {
+            // o cartão some da lista ao aprovar: a comemoração usa o contexto da página
+            final pagina = context.findAncestorStateOfType<_PedidosPageState>()!;
+            final ok = await s.aprovarOrcamento(p.id);
+            if (ok && pagina.mounted) comemorar(pagina.context, texto: 'APROVADO!');
+          },
+          child: const Text('Aprovar'),
+        ),
+        OutlinedButton(
+          style: OutlinedButton.styleFrom(minimumSize: const Size(48, 48)),
+          onPressed: () async {
+            if (await confirmar(context, 'Recusar o orçamento ${p.codigo} de ${p.cliente}? Ele vai para os cancelados e pode ser reaberto.', sim: 'Recusar', nao: 'Voltar')) s.recusarOrcamento(p.id);
+          },
+          child: const Text('Recusar'),
+        ),
+      ]),
+    ]);
+  }
+}
+
+/// Orçamento abre na aba Mockup; o resto, no formulário.
 Future<void> abrirPedido(BuildContext context, AppState s, String? id, {Pedido? rascunho}) {
+  if (id != null && s.socio && s.ped(id)?.status == 'orcamento' && s.mockup(id) != null) return abrirNoMockup(context, s, id);
   final d = rascunho ??
       (id != null
           ? s.ped(id)!.copy()
@@ -128,8 +198,7 @@ class _PedidoFormState extends State<PedidoForm> {
     if (d.pecas <= 0) return setState(() => erro = 'Informe quantas peças.');
     d.aplicacoes = d.aplicacoes.where((a) => a.larguraCm > 0 && a.alturaCm > 0).toList();
     d.materiais = d.materiais.where((m) => m.itemId.isNotEmpty && m.qtd > 0).toList();
-    s.salvarPedido(d);
-    Navigator.pop(context);
+    if (s.salvarPedido(d)) Navigator.pop(context);
   }
 
   Widget _campoProduto() {
@@ -177,15 +246,17 @@ class _PedidoFormState extends State<PedidoForm> {
   @override
   Widget build(BuildContext context) {
     final cancelavel = !widget.novo && d.ativo;
+    // só o Aprovar põe um orçamento em produção: aqui não se salva nem se copia
+    final orcamento = !widget.novo && d.orcamentoPendente;
     return Painel(
       titulo: widget.novo ? 'Novo pedido ${d.codigo}' : 'Pedido ${d.codigo}',
       rodape: [
-        FilledButton(onPressed: _salvar, child: const Text('Salvar')),
-        if (!widget.novo)
+        if (!orcamento) FilledButton(onPressed: _salvar, child: const Text('Salvar')),
+        if (!widget.novo && !orcamento)
           OutlinedButton(
             onPressed: () {
-              final c = d.copy();
-              final novo = Pedido.fromJson({...c.toJson(), 'id': uid('p'), 'codigo': s.proxCodigo(), 'status': 'novo', 'criadoEm': agoraMs(), 'concluidoEm': null});
+              final novo = s.copiaDoPedido(d);
+              if (novo == null) return;
               Navigator.pop(context);
               abrirPedido(context, s, null, rascunho: novo);
               s.toast('Cópia criada. Ajuste e salve.');
@@ -204,10 +275,10 @@ class _PedidoFormState extends State<PedidoForm> {
         if (!widget.novo && d.status == 'cancelado')
           OutlinedButton(
               onPressed: () {
-                s.put(Col.pedidos, s.ped(d.id)!.copy()..status = 'novo');
+                s.reabrirPedido(d.id);
                 Navigator.pop(context);
               },
-              child: const Text('Reabrir')),
+              child: Text(orcamento ? 'Reabrir orçamento' : 'Reabrir')),
         if (!widget.novo)
           OutlinedButton(
             style: OutlinedButton.styleFrom(foregroundColor: Cores.bad),

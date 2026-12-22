@@ -228,11 +228,14 @@ ThemeData temaApp() {
       checkmarkColor: Tema.textoSobreDestaque,
       side: const BorderSide(color: Tema.linha),
       shape: forma,
-      labelStyle: Tema.rotulo(15, cor: Tema.texto, peso: FontWeight.w600),
+      labelStyle: Tema.rotulo(15, cor: WidgetStateColor.resolveWith((e) => e.contains(WidgetState.selected) ? Tema.textoSobreDestaque : Tema.texto), peso: FontWeight.w600),
       secondaryLabelStyle: Tema.rotulo(15, cor: Tema.textoSobreDestaque),
     ),
     progressIndicatorTheme: const ProgressIndicatorThemeData(color: Tema.ciano, linearTrackColor: Tema.superficie3, circularTrackColor: Colors.transparent),
     snackBarTheme: SnackBarThemeData(
+      // flutua acima da barra de preço do Mockup e dos botões de rodapé
+      behavior: SnackBarBehavior.floating,
+      insetPadding: const EdgeInsets.fromLTRB(14, 5, 14, 78),
       backgroundColor: Tema.superficie3,
       contentTextStyle: const TextStyle(fontFamily: Tema.fonteTexto, fontSize: 15.5, color: Tema.texto),
       actionTextColor: Tema.destaque,

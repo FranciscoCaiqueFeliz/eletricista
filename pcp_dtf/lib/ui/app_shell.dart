@@ -12,6 +12,7 @@ import 'pages/estoque_page.dart';
 import 'pages/financeiro_page.dart';
 import 'pages/hoje_page.dart';
 import 'pages/maquinas_page.dart';
+import 'pages/mockup_page.dart';
 import 'pages/pedidos_page.dart';
 import 'pages/produtos_page.dart';
 import 'pages/programacao_page.dart';
@@ -34,6 +35,7 @@ final List<Aba> kAbas = [
   Aba('wip', 'WIP', Icons.view_kanban, () => const WipPage()),
   Aba('buscar', 'Buscar', Icons.search, () => const BuscarPage()),
   Aba('pedidos', 'Pedidos', Icons.receipt_long, () => const PedidosPage(), soSocios: true),
+  Aba('mockup', 'Mockup', Icons.dry_cleaning, () => const MockupPage(), soSocios: true),
   Aba('produtos', 'Produtos', Icons.checkroom, () => const ProdutosPage(), soSocios: true),
   Aba('clientes', 'Clientes', Icons.people, () => const ClientesPage(), soSocios: true),
   Aba('estoque', 'Estoque', Icons.inventory_2, () => const EstoquePage()),
@@ -46,6 +48,9 @@ final List<Aba> kAbas = [
 class Navegacao extends InheritedWidget {
   final void Function(String id) ir;
   const Navegacao({super.key, required this.ir, required super.child});
+
+  /// Para quem está num painel aberto por cima (fora desta árvore).
+  static void Function(String id)? global;
   static Navegacao? of(BuildContext c) => c.dependOnInheritedWidgetOfExactType<Navegacao>();
   @override
   bool updateShouldNotify(Navegacao old) => false;
@@ -152,12 +157,13 @@ class _AppShellState extends State<AppShell> {
     );
 
     void ir(String id) => setState(() => atual = id);
+    Navegacao.global = ir;
     final conteudo = Navegacao(ir: ir, child: corpo);
 
     if (larga) {
       return Scaffold(
         appBar: appBar,
-        body: Row(children: [
+        body: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           NavigationRail(
             minExtendedWidth: 230,
             extended: MediaQuery.sizeOf(context).width >= 1200,
@@ -181,6 +187,10 @@ class _AppShellState extends State<AppShell> {
       body: conteudo,
       bottomNavigationBar: NavigationBar(
         selectedIndex: bi >= 0 ? bi : barra.length,
+        // cinco itens em 360 px: sem o espaço entre letras, "Programação" cabe em uma linha
+        labelTextStyle: WidgetStateProperty.resolveWith((st) =>
+            Tema.rotulo(12.5, cor: st.contains(WidgetState.selected) ? Tema.texto : Tema.textoFraco).copyWith(letterSpacing: 0)),
+        labelPadding: const EdgeInsets.only(top: 4),
         onDestinationSelected: (i) {
           if (i < barra.length) {
             ir(barra[i].id);

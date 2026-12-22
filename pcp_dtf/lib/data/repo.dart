@@ -4,9 +4,13 @@
 //  * LocalRepo: modo demonstração, guarda só neste aparelho (sem login de verdade).
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show compute;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+
+import '../core/logo_proc.dart';
 
 /// Coleções (= tabelas no Supabase).
 class Col {
@@ -27,9 +31,10 @@ class Col {
   static const finCustos = 'fin_custos';
   static const finConfig = 'fin_config';
   static const produtos = 'produtos';
+  static const mockups = 'mockups';
 
   static const todas = [config, operadores, maquinas, etapas, pedidos, ops, itensEstoque, movimentos, marcos];
-  static const restritas = [produtos, clientes, datasComerciais, finDespesas, finVendas, finCustos, finConfig];
+  static const restritas = [produtos, clientes, datasComerciais, finDespesas, finVendas, finCustos, finConfig, mockups];
 }
 
 enum Papel { socio, operador }
@@ -39,6 +44,15 @@ class Usuario {
   final Papel papel;
   const Usuario(this.id, this.nome, this.email, this.papel);
   bool get socio => papel == Papel.socio;
+}
+
+/// Como um arquivo ficou guardado. Só a demonstração na web foge de [inteiro], quando passa da cota do navegador:
+/// [reduzido] = ao recarregar volta uma cópia menor; [soAgora] = some ao recarregar.
+enum Guarda { inteiro, reduzido, soAgora }
+
+class SemEspaco implements Exception {
+  @override
+  String toString() => 'O espaço deste navegador para a demonstração acabou. Exclua orçamentos antigos ou use um logo menor.';
 }
 
 abstract class Repo {
@@ -54,6 +68,16 @@ abstract class Repo {
   Stream<Map<String, Map<String, dynamic>>> ouvir(String col);
   Future<void> salvar(String col, String id, Map<String, dynamic> doc);
   Future<void> apagar(String col, String id);
+
+  /// Arquivos dos mockups (logo original, PNG tratado e prévia). Devolve o próprio [path].
+  Future<String> subirArquivo(String path, Uint8List bytes, {String contentType = 'image/png'});
+
+  /// null = arquivo não existe.
+  Future<Uint8List?> baixarArquivo(String path);
+  Future<void> apagarArquivos(List<String> paths);
+
+  /// Vale para o que foi enviado desde que o app abriu.
+  Guarda guardado(String path);
 }
 
 // ---------------------------------------------------------------- Supabase
@@ -132,6 +156,33 @@ class SupabaseRepo implements Repo {
 
   @override
   Future<void> apagar(String col, String id) => sb.from(col).delete().eq('id', id);
+
+  static const _bucket = 'mockups'; // privado: ver supabase/schema.sql
+
+  @override
+  Future<String> subirArquivo(String path, Uint8List bytes, {String contentType = 'image/png'}) async {
+    await sb.storage.from(_bucket).uploadBinary(path, bytes, fileOptions: FileOptions(contentType: contentType, upsert: true));
+    return path;
+  }
+
+  @override
+  Future<Uint8List?> baixarArquivo(String path) async {
+    try {
+      return await sb.storage.from(_bucket).download(path);
+    } on StorageException catch (e) {
+      // o Storage responde 400 com "not_found" no corpo, conforme a versão
+      if (e.statusCode == '404' || e.error == 'not_found' || e.message.toLowerCase().contains('not found')) return null;
+      rethrow;
+    }
+  }
+
+  @override
+  Future<void> apagarArquivos(List<String> paths) async {
+    if (paths.isNotEmpty) await sb.storage.from(_bucket).remove(paths);
+  }
+
+  @override
+  Guarda guardado(String path) => Guarda.inteiro; // se o envio falha, dá erro
 }
 
 // ---------------------------------------------------------------- local (demonstração)
@@ -161,9 +212,19 @@ class LocalRepo implements Repo {
         }
       });
 
-  void _emitir(String col) {
-    prefs.setString(_pref + col, jsonEncode(_col(col)));
-    _ctrls[col]?.add(Map.of(_col(col)));
+  /// Grava a coleção; se não couber, desfaz a mudança e avisa, em vez de fingir que salvou.
+  Future<void> _gravar(String col, String id, Map<String, dynamic>? doc) async {
+    final c = _col(col), antes = c[id];
+    doc == null ? c.remove(id) : c[id] = doc;
+    var ok = false;
+    try {
+      ok = await prefs.setString(_pref + col, jsonEncode(c));
+    } catch (_) {}
+    if (!ok) {
+      if (identical(c[id], doc)) antes == null ? c.remove(id) : c[id] = antes;
+      throw SemEspaco();
+    }
+    _ctrls[col]?.add(Map.of(c));
   }
 
   @override
@@ -195,14 +256,75 @@ class LocalRepo implements Repo {
   }
 
   @override
-  Future<void> salvar(String col, String id, Map<String, dynamic> doc) async {
-    _col(col)[id] = jsonDecode(jsonEncode(doc)) as Map<String, dynamic>;
-    _emitir(col);
+  Future<void> salvar(String col, String id, Map<String, dynamic> doc) => _gravar(col, id, jsonDecode(jsonEncode(doc)) as Map<String, dynamic>);
+
+  @override
+  Future<void> apagar(String col, String id) => _gravar(col, id, null);
+
+  final Map<String, Uint8List> _arquivos = {};
+  final Map<String, Guarda> _guarda = {}; // só os que não couberam inteiros
+  String _chaveArq(String path) => '${_pref}arquivo:$path';
+
+  @override
+  Future<String> subirArquivo(String path, Uint8List bytes, {String contentType = 'image/png'}) async {
+    _arquivos[path] = Uint8List.fromList(bytes);
+    _guarda.remove(path);
+    if (await _caber(path, bytes)) return path;
+    // passou da cota do navegador: tenta uma cópia menor; se nem ela couber, o arquivo vale até recarregar
+    await _esquecer(path);
+    _guarda[path] = Guarda.soAgora;
+    for (final px in const [1200, 600]) {
+      final menor = await compute(reduzirArquivo, (bytes: bytes, maxPx: px, png: contentType == 'image/png'));
+      if (menor == null || menor.length >= bytes.length || !await _caber(path, menor)) continue;
+      _guarda[path] = Guarda.reduzido;
+      return path;
+    }
+    await _esquecer(path);
+    return path;
+  }
+
+  Future<bool> _caber(String path, Uint8List b) async {
+    try {
+      return await prefs.setString(_chaveArq(path), base64Encode(b));
+    } catch (_) {
+      return false;
+    }
   }
 
   @override
-  Future<void> apagar(String col, String id) async {
-    _col(col).remove(id);
-    _emitir(col);
+  Guarda guardado(String path) => _guarda[path] ?? Guarda.inteiro;
+
+  /// Tira a versão antiga guardada, para não voltar no lugar da nova.
+  Future<void> _esquecer(String path) async {
+    try {
+      await prefs.remove(_chaveArq(path));
+    } catch (_) {}
+  }
+
+  @override
+  Future<Uint8List?> baixarArquivo(String path) async {
+    final m = _arquivos[path];
+    if (m != null) return m;
+    try {
+      final t = prefs.getString(_chaveArq(path));
+      return t == null ? null : _arquivos[path] = base64Decode(t);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  Future<void> apagarArquivos(List<String> paths) async {
+    for (final p in paths) {
+      _arquivos.remove(p);
+      _guarda.remove(p);
+      await _esquecer(p);
+    }
+    // com o espaço que abriu, o que não coube talvez caiba inteiro
+    if (paths.isEmpty) return;
+    for (final p in _guarda.keys.toList()) {
+      final b = _arquivos[p];
+      if (b != null && await _caber(p, b)) _guarda.remove(p);
+    }
   }
 }

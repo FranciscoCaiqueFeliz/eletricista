@@ -78,7 +78,7 @@ class CustoPedido {
   });
 }
 
-/// Custo do pedido. [pecaCusto] = custo da peça base forçado (0 = cliente traz a peça).
+/// Custo do pedido. [pecaCusto] = custo da peça base forçado (0 = cliente traz a peça; null = conforme o pedido).
 /// Custo variável = filme + tinta + pó + peça base + outros materiais + energia + embalagem + perdas.
 /// Mão de obra = (salário ÷ horas do mês) × minutos de atenção do operador.
 /// Preço sugerido = (variável + mão de obra) ÷ (1 − impostos − cartão − margem).
@@ -110,9 +110,9 @@ CustoPedido calcular(FinCtx f, Pedido p, {double? pecaCusto}) {
   }
   var origem = 'item';
   if (!temProduto) {
-    final cp = pecaCusto ?? pr.n('custoPecaPadrao');
+    final cp = pecaCusto ?? (p.clienteTrazPeca ? 0.0 : pr.n('custoPecaPadrao'));
     pecaBase = pecas * cp;
-    origem = pecaCusto == 0 ? 'cliente' : 'padrao';
+    origem = pecaCusto == 0 || (pecaCusto == null && p.clienteTrazPeca) ? 'cliente' : 'padrao';
   }
   var minTotal = 0.0, minOper = 0.0, minImp = 0.0, minPrensa = 0.0;
   for (final et in etapas) {
@@ -205,8 +205,8 @@ class LinhaPedido {
   LinhaPedido(this.p, this.c, this.v, this.temPreco, this.receita, this.frete, this.r, this.mes, this.concl, this.recebido);
 }
 
-/// Uma linha por pedido (todos menos cancelados).
-List<LinhaPedido> linhasPedidos(FinCtx f) => f.e.pedidos.where((p) => p.status != 'cancelado').map((p) {
+/// Uma linha por pedido (todos menos cancelados e orçamentos ainda não aprovados).
+List<LinhaPedido> linhasPedidos(FinCtx f) => f.e.pedidos.where((p) => p.status != 'cancelado' && p.status != 'orcamento').map((p) {
       final c = calcular(f, p), v = f.venda(p.id);
       final temPreco = v != null && v.precoUnit > 0;
       final receita = temPreco ? max(0.0, v.precoUnit * c.pecas - v.desconto) : 0.0;

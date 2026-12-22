@@ -392,7 +392,7 @@ ResultadoProgramacao programar(Estado e, int agora) {
   final capOp = e.operadores.where((o) => o.ativo).length;
 
   // 1) ops fixas
-  final fixas = e.ops.where((o) => pedMap.containsKey(o.pedidoId) && _opFixa(o)).map((o) => o.copy()).toList();
+  final fixas = e.ops.where((o) => pedMap.containsKey(o.pedidoId) && pedMap[o.pedidoId]!.status != 'orcamento' && _opFixa(o)).map((o) => o.copy()).toList();
 
   // 2) grade
   final hoje0 = sod(agora);
@@ -510,7 +510,7 @@ ResultadoProgramacao programar(Estado e, int agora) {
   // 3) pedidos em ordem
   final novas = <Op>[];
   for (final p in ordemPedidos(e.pedidos)) {
-    if (p.status == 'concluido' || p.status == 'cancelado') continue;
+    if (!p.ativo) continue; // concluído, cancelado ou ainda orçamento
     final puladas = p.etapasPuladas.toSet();
     final fixasDoPedido = {for (final f in fixas.where((f) => f.pedidoId == p.id)) f.etapaId: f};
     final liberado = parseYmd(p.liberadoEm);
@@ -578,7 +578,7 @@ ResultadoProgramacao programar(Estado e, int agora) {
   // 4) atrasos
   final atrasados = <Atraso>[];
   for (final p in ordemPedidos(e.pedidos)) {
-    if (p.status == 'concluido' || p.status == 'cancelado') continue;
+    if (!p.ativo) continue; // concluído, cancelado ou ainda orçamento
     final lim = parseYmd(p.prazo, 23, 59);
     if (lim == null) continue;
     int? fimP;

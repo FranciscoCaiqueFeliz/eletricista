@@ -41,6 +41,10 @@ dependencies:
   url_launcher: ^6.3.3
   flutter_localizations:
     sdk: flutter
+  image: ^4.13.1
+  flutter_box_transform: ^0.4.7
+  file_picker: ^13.6.3
+  share_plus: ^13.3.1
 
 dev_dependencies:
   flutter_test:
@@ -66,6 +70,7 @@ flutter:
 
   assets:
     - assets/brand/
+    - assets/camisetas/
 
   # Fontes do tema (licença OFL, arquivos em assets/fonts). Para trocar, veja lib/ui/theme.dart.
   fonts:
