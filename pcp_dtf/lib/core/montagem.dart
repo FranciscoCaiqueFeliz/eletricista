@@ -617,8 +617,8 @@ Set<String> artesDaTira(Tira t) => {for (final b in t.blocos) for (final f in b.
 
 /// Texto da faixa do bloco [i]. Só letras sem acento: a fonte da faixa é a mais simples possível.
 String textoFaixa(Tira t, int i) {
-  final b = t.blocos[i];
-  return semAcentoMaiuscula('PEDIDO ${b.codigo}   BANDEJA ${b.bandeja}   TIRA ${t.codigo} V${t.versao}   METRO ${(t.iniciosMm[i] / 1000).toStringAsFixed(2).replaceAll('.', ',')}');
+  final b = t.blocos[i], cm = (t.iniciosMm[i] + 5) ~/ 10; // arredonda como na tela
+  return semAcentoMaiuscula('PEDIDO ${b.codigo}   BANDEJA ${b.bandeja}   TIRA ${t.codigo} V${t.versao}   METRO ${cm ~/ 100},${pad(cm % 100)}');
 }
 
 String semAcentoMaiuscula(String s) => semAcento(s).toUpperCase();

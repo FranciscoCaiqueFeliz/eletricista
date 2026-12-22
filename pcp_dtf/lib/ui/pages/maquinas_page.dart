@@ -7,6 +7,7 @@ import '../../core/util.dart';
 import '../../data/repo.dart';
 import '../../main.dart';
 import '../../state/app_state.dart';
+import '../montagem/ajustes.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 
@@ -105,6 +106,8 @@ class MaquinasPage extends StatelessWidget {
       ),
       _Titulo('Filme e programação'),
       _Filme(s: s),
+      _Titulo('Montagem do filme'),
+      AjustesDaMontagem(s: s),
     ]);
   }
 
@@ -307,7 +310,10 @@ class _FilmeState extends State<_Filme> {
                   opcoes: const {30: '30 dias à frente', 60: '60 dias à frente', 90: '90 dias à frente'},
                   onChanged: (v) => setState(() { c.horizonteDias = v ?? 60; mudou = true; })),
             ]),
-            const Text('Metros de filme = área das estampas ÷ largura útil, mais a perda.', style: TextStyle(fontSize: 13)),
+            const Text(
+                'Perda / espaçamento vale só para pedido feito à mão: área das estampas ÷ largura útil, mais a perda. '
+                'Pedido que nasceu no Mockup usa os metros da montagem.',
+                style: TextStyle(fontSize: 13)),
             if (mudou)
               Padding(
                 padding: const EdgeInsets.only(top: 10),
