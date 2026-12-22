@@ -60,16 +60,17 @@ void main() {
     test('uma faixa por largura máxima, com a soma da grade e a proporção do PNG', () {
       final p = ped('1', [ap('Costas', 30, 40, px: 3000)], 10, grade: {'PP': 1, 'P': 2, 'M': 3, 'XG': 4});
       final i = itensDoPedido(p, null, cfg);
-      expect(i.map((x) => (x.larguraMm, x.alturaMm, x.qtd)), [(240, 320, 1), (260, 347, 2), (300, 400, 7)]);
-      expect(i.last.dpi, dpiDe(3000, 30)); // função do mockup
+      expect(i.map((x) => (x.larguraMm, x.alturaMm, x.qtd)), [(240, 320, 1), (260, 347, 2), (285, 380, 7)]);
+      expect(i.last.dpi, dpiDe(3000, 28.5)); // função do mockup
       expect(i.last.nome, 'Costas · M, XG');
     });
 
     test('logo menor que o limite não se divide; largura M a XG é ajustável', () {
       final p = ped('1', [ap('Costas', 30, 40)], 6, grade: {'P': 2, 'M': 4});
       expect(itensDoPedido(ped('1', [ap('Frente', 9, 9)], 6, grade: {'P': 2, 'M': 4}), null, cfg).single.qtd, 6);
-      final c = cfg.copy()..montagem.larguraMaxCm = 28.5;
-      expect(itensDoPedido(p, null, Config.fromJson(c.toJson())).map((x) => x.larguraMm), [260, 285]);
+      final c = cfg.copy()..montagem.larguraMaxCm = 30;
+      expect(itensDoPedido(p, null, Config.fromJson(c.toJson())).map((x) => x.larguraMm), [260, 300]);
+      expect(itensDoPedido(p, null, cfg).map((x) => x.larguraMm), [260, 285]);
     });
 
     test('grade que não bate com as peças não vale; mockup completa a arte que falta', () {
@@ -96,6 +97,13 @@ void main() {
       expect(blocoDoPedido(p, null, cfg).alturaMm, 30 * 300 + 29 * 10 + 12);
       expect(demanda(p, cfg).metrosFilme, 9.30);
       expect(demanda(p, cfg.copy()..montagem.folgaMm = 6).metrosFilme, 9.19);
+    });
+
+    test('a mesma arte num pedido com grade M sai com 28,5 cm: duas por fileira, 5,85 m', () {
+      final p = ped('1', [ap('Costas', 30, 40)], 30, grade: {'M': 30})..deMockup = true;
+      expect(blocoDoPedido(p, null, cfg).fileiras.first.pecas.length, 2);
+      expect(demanda(p, cfg).metrosFilme, 5.85); // 15 x 380 + 14 x 10 + 12
+      expect(demanda(p, cfg.copy()..montagem.larguraMaxCm = 30).metrosFilme, 9.30);
     });
 
     test('estampa que não cabe vira problema, sem quebrar as contas', () {

@@ -68,3 +68,8 @@ No fim, abra um PR para claude/nice-lovelace-creyb1 e resuma em português o que
 
 - **9,19 m:** 30 costas de 30x40 deitadas dão uma por fileira. Com folga de 6 mm: 30×300 + 29×6 + 12 = 9.186 mm = **9,19 m**. Com a folga de 10 mm do primeiro mês: 30×300 + 29×10 + 12 = 9.302 mm = **9,30 m**. O orçamento usa a folga configurada, então hoje mostra 9,30 m.
 - **Pedido feito à mão:** um dos 63 testes (`demanda e duração seguem as fórmulas`) fixa a fórmula antiga de área para esse caso. Para ele continuar passando sem mexer, os metros da montagem valem para pedido que nasceu de orçamento; o feito à mão segue a fórmula antiga em `demanda()`. A decisão de mudar os dois é do Francisco.
+
+### Decisões do Francisco depois do brief
+
+- **22/12/2026, largura máxima de M a XG: 28,5 cm** (no lugar dos 30 cm do brief). Tabela única `kLarguraMaxLogoCm`: PP 24, P 26, M a XG 28,5, com M a XG ainda configurável nos ajustes. Duas artes de 28,5 cm com folga de 10 mm ocupam exatamente os 58 cm. Efeito nas 30 costas de 30x40: com grade de M a XG a arte sai com 28,5x38, duas por fileira, e gasta **5,85 m**. Os 9,30 m (folga 10) e 9,19 m (folga 6) valem para a arte em 30x40 de verdade, sem grade ou com o limite em 30 cm.
+- **Em aberto:** o sim para o plugin oficial do Dart/Flutter e para copiar o `guillotine.dart` do panel_cutting. Nada disso foi instalado ou copiado.

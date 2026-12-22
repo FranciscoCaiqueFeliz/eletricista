@@ -34,9 +34,9 @@ CorCamiseta corCamiseta(String id) => kCoresCamiseta.firstWhere((c) => c.id == i
 const kTamanhos = ['PP', 'P', 'M', 'G', 'GG', 'XG'];
 
 /// Maior largura de logo que cabe bem em cada tamanho, usada pelo orçamento e pela montagem do filme
-/// (sempre por AjustesMontagem.maxCm: M a XG podem mudar nos ajustes). Valores aproximados, a confirmar com o
-/// Francisco medindo as camisetas de verdade.
-const kLarguraMaxLogoCm = {'PP': 24.0, 'P': 26.0, 'M': 30.0, 'G': 30.0, 'GG': 30.0, 'XG': 30.0};
+/// (sempre por AjustesMontagem.maxCm: M a XG podem mudar nos ajustes). M a XG: 28,5 cm, decidido pelo Francisco;
+/// assim cabem duas lado a lado no filme.
+const kLarguraMaxLogoCm = {'PP': 24.0, 'P': 26.0, 'M': 28.5, 'G': 28.5, 'GG': 28.5, 'XG': 28.5};
 const kCamisetaLarguraCm = 52.0, kCamisetaAlturaCm = 72.0; // M
 
 class AreaImpressao {
