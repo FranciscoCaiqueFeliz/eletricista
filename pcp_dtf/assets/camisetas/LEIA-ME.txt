@@ -1,0 +1,4 @@
+Fotos reais das camisetas (opcional). Sem foto, o app desenha a camiseta por código.
+Nome do arquivo: {cor}-{face}.png, por exemplo preto-frente.png e preto-costas.png.
+Cores: preto, branco, cinza-mescla, marinho, vermelho, verde-bandeira, amarelo-ouro, azul-royal. Faces: frente, costas.
+Use PNG com fundo transparente, camiseta M esticada com as mangas inteiras, no quadro de 82 x 80 cm da tela (ex.: 1640 x 1600 px, 20 px por cm).

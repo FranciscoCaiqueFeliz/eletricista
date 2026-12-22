@@ -44,6 +44,10 @@ flutter run --dart-define=SUPABASE_URL=https://SEU-PROJETO.supabase.co --dart-de
 > A chave anon é pública (vai dentro do app); quem protege os dados são as regras do banco.
 > **Nunca** coloque a chave `service_role` no app nem no repositório.
 
+**Já tinha o banco antes da aba Mockup?** O `schema.sql` ganhou a tabela `mockups` e um bucket privado de mesmo nome (logos e prévias).
+Abra o **SQL Editor** do projeto, cole de novo o arquivo [`supabase/schema.sql`](supabase/schema.sql) inteiro e clique em **Run**. Pode rodar de novo sem problema: os dados e usuários ficam como estão.
+Para conferir, veja em **Storage** se apareceu o bucket `mockups`, marcado como privado. Quem está logado lê os arquivos; só os sócios gravam. A tabela `mockups` (tem o preço do orçamento) só os sócios veem.
+
 O que cada um vê:
 
 | | Sócios | Operador |

@@ -2,10 +2,12 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:image/image.dart' as img;
 
 import '../core/engine.dart' as eng;
 import '../core/estoque.dart' as est;
 import '../core/frases.dart';
+import '../core/mockup.dart';
 import '../core/models.dart';
 import '../core/util.dart';
 import '../data/repo.dart';
@@ -109,6 +111,8 @@ class AppState extends ChangeNotifier {
   List<Cliente> get clientes => _lista(Col.clientes, Cliente.fromJson);
   List<Produto> get produtos => _lista(Col.produtos, Produto.fromJson)..sort((a, b) => semAcento(a.nome).compareTo(semAcento(b.nome)));
   Produto? produto(String? id) => id == null ? null : produtos.where((x) => x.id == id).firstOrNull;
+  List<Mockup> get mockups => _lista(Col.mockups, Mockup.fromJson);
+  Mockup? mockup(String? id) => id == null ? null : mockups.where((x) => x.id == id).firstOrNull;
   List<DataComercial> get datasComerciais => _lista(Col.datasComerciais, DataComercial.fromJson);
   List<FinDespesa> get finDespesas => _lista(Col.finDespesas, FinDespesa.fromJson);
   List<FinVenda> get finVendas => _lista(Col.finVendas, FinVenda.fromJson);
@@ -403,5 +407,68 @@ class AppState extends ChangeNotifier {
     toast('Pedido ${p.codigo} excluído.');
   }
 
+  // ---------------------------------------------------------------- mockup e orçamento
+  // Fase 1: versões simples, com a assinatura definitiva. O tratamento do logo, o preço e a venda entram nas fases 2 e 3.
+
+  /// Guarda o arquivo e devolve o logo já no atalho padrão da face. FormatException se não for PNG ou JPG.
+  Future<LogoMockup> enviarLogo(String mockupId, Face face, Uint8List bytes, String nomeArquivo) async {
+    final tam = await compute(_medirLogo, bytes);
+    if (tam == null) throw FormatException('O arquivo $nomeArquivo não é um PNG ou JPG válido.');
+    final (w, h, png) = tam;
+    // nome novo a cada envio: a tela pode guardar a imagem em cache pelo caminho
+    final path = await repo.subirArquivo('$mockupId/${uid('${face.name}-original')}.${png ? 'png' : 'jpg'}', bytes, contentType: png ? 'image/png' : 'image/jpeg');
+    final l = LogoMockup(face: face, origemPath: path, pxLargura: w, pxAltura: h);
+    return tratarLogo(mockupId, aplicarAtalho(l, kAtalhos.firstWhere((a) => a.id == (face == Face.frente ? 'centro_frente' : 'costas'))));
+  }
+
+  /// Refaz o PNG tratado com tolerancia, limpezaBordaPx e fundoRemovido do [logo].
+  Future<LogoMockup> tratarLogo(String mockupId, LogoMockup logo) async => logo.copy()..tratadoPath = logo.origemPath; // SIMULADO
+
+  /// Salva o pedido (status 'orcamento') e o mockup com o mesmo id. null = não é sócio ou não tem peças.
+  Future<Pedido?> salvarOrcamento(Mockup m, {required String cliente, String? clienteId, String? prazo, double? precoUnit, Uint8List? previewJpg}) async {
+    if (!socio) return null;
+    if (m.pecas == 0) {
+      toast('Escolha a quantidade de peças.');
+      return null;
+    }
+    final antigo = ped(m.id);
+    if (antigo != null && antigo.status != 'orcamento') {
+      toast('O orçamento ${antigo.codigo} já foi respondido e não muda mais.');
+      return null;
+    }
+    final mk = m.copy()..precoUnit = precoUnit ?? m.precoUnit;
+    if (previewJpg != null) mk.previewPath = await repo.subirArquivo('${m.id}/${uid('previa')}.jpg', previewJpg, contentType: 'image/jpeg');
+    final p = pedidoDoMockup(mk,
+        codigo: antigo?.codigo ?? proxCodigo(), cliente: cliente, clienteId: clienteId, prazo: prazo, obs: antigo?.obs ?? '', criadoEm: antigo?.criadoEm ?? agoraMs());
+    put(Col.pedidos, p);
+    put(Col.mockups, mk);
+    toast('Orçamento ${p.codigo} salvo.');
+    return p;
+  }
+
+  void aprovarOrcamento(String id) => _responderOrcamento(id, 'novo'); // SIMULADO: falta criar a FinVenda (fase 3)
+  void recusarOrcamento(String id) => _responderOrcamento(id, 'cancelado');
+
+  void _responderOrcamento(String id, String status) {
+    final p = ped(id);
+    if (!socio || p == null || p.status != 'orcamento') return;
+    put(Col.pedidos, p.copy()..status = status);
+    toast('Orçamento ${p.codigo} ${status == 'novo' ? 'aprovado' : 'recusado'}.');
+  }
+
   Future<void> sair() => repo.sair();
+}
+
+/// Largura, altura e se é PNG (false = JPG); null se não for nenhum dos dois. Fora da classe para o compute().
+(int, int, bool)? _medirLogo(Uint8List b) {
+  try {
+    final png = img.PngDecoder().isValidFile(b);
+    if (!png && !img.JpegDecoder().isValidFile(b)) return null;
+    final im = png ? img.decodePng(b) : img.decodeJpg(b);
+    if (im == null) return null;
+    final o = img.bakeOrientation(im); // foto de celular vem "deitada" com a rotação no EXIF
+    return (o.width, o.height, png);
+  } catch (_) {
+    return null;
+  }
 }

@@ -4,6 +4,7 @@
 //  * LocalRepo: modo demonstração, guarda só neste aparelho (sem login de verdade).
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -27,9 +28,10 @@ class Col {
   static const finCustos = 'fin_custos';
   static const finConfig = 'fin_config';
   static const produtos = 'produtos';
+  static const mockups = 'mockups';
 
   static const todas = [config, operadores, maquinas, etapas, pedidos, ops, itensEstoque, movimentos, marcos];
-  static const restritas = [produtos, clientes, datasComerciais, finDespesas, finVendas, finCustos, finConfig];
+  static const restritas = [produtos, clientes, datasComerciais, finDespesas, finVendas, finCustos, finConfig, mockups];
 }
 
 enum Papel { socio, operador }
@@ -54,6 +56,12 @@ abstract class Repo {
   Stream<Map<String, Map<String, dynamic>>> ouvir(String col);
   Future<void> salvar(String col, String id, Map<String, dynamic> doc);
   Future<void> apagar(String col, String id);
+
+  /// Arquivos dos mockups (logo original, PNG tratado e prévia). Devolve o próprio [path].
+  Future<String> subirArquivo(String path, Uint8List bytes, {String contentType = 'image/png'});
+
+  /// null = arquivo não existe.
+  Future<Uint8List?> baixarArquivo(String path);
 }
 
 // ---------------------------------------------------------------- Supabase
@@ -132,6 +140,25 @@ class SupabaseRepo implements Repo {
 
   @override
   Future<void> apagar(String col, String id) => sb.from(col).delete().eq('id', id);
+
+  static const _bucket = 'mockups'; // privado: ver supabase/schema.sql
+
+  @override
+  Future<String> subirArquivo(String path, Uint8List bytes, {String contentType = 'image/png'}) async {
+    await sb.storage.from(_bucket).uploadBinary(path, bytes, fileOptions: FileOptions(contentType: contentType, upsert: true));
+    return path;
+  }
+
+  @override
+  Future<Uint8List?> baixarArquivo(String path) async {
+    try {
+      return await sb.storage.from(_bucket).download(path);
+    } on StorageException catch (e) {
+      // o Storage responde 400 com "not_found" no corpo, conforme a versão
+      if (e.statusCode == '404' || e.error == 'not_found' || e.message.toLowerCase().contains('not found')) return null;
+      rethrow;
+    }
+  }
 }
 
 // ---------------------------------------------------------------- local (demonstração)
@@ -204,5 +231,38 @@ class LocalRepo implements Repo {
   Future<void> apagar(String col, String id) async {
     _col(col).remove(id);
     _emitir(col);
+  }
+
+  final Map<String, Uint8List> _arquivos = {};
+  String _chaveArq(String path) => '${_pref}arquivo:$path';
+
+  @override
+  Future<String> subirArquivo(String path, Uint8List bytes, {String contentType = 'image/png'}) async {
+    _arquivos[path] = Uint8List.fromList(bytes);
+    try {
+      if (!await prefs.setString(_chaveArq(path), base64Encode(bytes))) await _esquecer(path);
+    } catch (_) {
+      await _esquecer(path); // passou da cota do navegador: vale até fechar o app
+    }
+    return path;
+  }
+
+  /// Tira a versão antiga guardada, para não voltar no lugar da nova.
+  Future<void> _esquecer(String path) async {
+    try {
+      await prefs.remove(_chaveArq(path));
+    } catch (_) {}
+  }
+
+  @override
+  Future<Uint8List?> baixarArquivo(String path) async {
+    final m = _arquivos[path];
+    if (m != null) return m;
+    try {
+      final t = prefs.getString(_chaveArq(path));
+      return t == null ? null : _arquivos[path] = base64Decode(t);
+    } catch (_) {
+      return null;
+    }
   }
 }

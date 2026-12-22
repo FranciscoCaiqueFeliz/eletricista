@@ -12,6 +12,7 @@ import 'pages/estoque_page.dart';
 import 'pages/financeiro_page.dart';
 import 'pages/hoje_page.dart';
 import 'pages/maquinas_page.dart';
+import 'pages/mockup_page.dart';
 import 'pages/pedidos_page.dart';
 import 'pages/produtos_page.dart';
 import 'pages/programacao_page.dart';
@@ -34,6 +35,7 @@ final List<Aba> kAbas = [
   Aba('wip', 'WIP', Icons.view_kanban, () => const WipPage()),
   Aba('buscar', 'Buscar', Icons.search, () => const BuscarPage()),
   Aba('pedidos', 'Pedidos', Icons.receipt_long, () => const PedidosPage(), soSocios: true),
+  Aba('mockup', 'Mockup', Icons.dry_cleaning, () => const MockupPage(), soSocios: true),
   Aba('produtos', 'Produtos', Icons.checkroom, () => const ProdutosPage(), soSocios: true),
   Aba('clientes', 'Clientes', Icons.people, () => const ClientesPage(), soSocios: true),
   Aba('estoque', 'Estoque', Icons.inventory_2, () => const EstoquePage()),
