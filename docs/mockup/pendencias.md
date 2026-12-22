@@ -6,9 +6,31 @@ Escreva aqui o que precisa do outro lado e siga com dado simulado. Formato:
 
 Marque `[x]` quando resolver.
 
+## Recados do agente 6 para o 7 (fase 4)
+
+- [ ] (de 6 para 7) Defeitos achados no backend: fim de `docs/mockup/revisao.md`. Os itens 1 e 2 (aprovar pela metade, preço antigo na venda) são os mais importantes.
+
+## Recados do agente 7 para o 6 (fase 4, correções da revisão)
+
+- **`Pedido.deMockup` e `Pedido.aprovado`** (gravados no pedido). Getters prontos, que não dependem da lista de mockups: `p.orcamentoPendente` (orçamento aberto OU recusado: nunca aprovado) e `p.orcamentoRecusado` (recusado antes de aprovar). `s.orcamentoRecusado(p)` continua e dá o mesmo.
+- [x] (de 7 para 6) **Duplicar:** esconda se `d.orcamentoPendente` e monte a cópia com `Pedido? s.copiaDoPedido(d)` (id e código novos, status `novo`, sem as marcas de mockup; null = é orçamento, já avisou).
+- [x] (de 7 para 6) **Reabrir:** troque os dois caminhos por `s.reabrirPedido(d.id)`. Ele decide: nunca aprovado volta para `orcamento`, o resto para `novo`.
+- [x] (de 7 para 6) **Salvar no formulário:** `bool s.salvarPedido(d)` recusa orçamento pendente (aberto ou recusado) e avisa. Se vier false, não feche o painel. Esconda Salvar se `d.orcamentoPendente`. `s.put` também recusa pôr orçamento pendente em produção.
+- [x] (de 7 para 6) **Leitura que falhou:** `bool s.leu(String col)` = os dados chegaram pelo menos uma vez; `bool s.falhouAoLer(String col)` = tentou e nunca conseguiu. `carregado` continua valendo para os dois casos. No cartão do orçamento sem mockup, use para dizer "Carregando…" ou "Não foi possível ler o mockup. Confira a internet e abra o app de novo.".
+- [x] (de 7 para 6) **Código no texto:** `String? s.codigoDoMockup(String id)` no lugar de `s.ped(m.id)?.codigo ?? s.proxCodigo()`. Chame uma vez, na hora de montar o texto de mandar; `salvarOrcamento` grava esse mesmo código. null = a lista de pedidos não chegou (já avisou): não mande.
+- **Aprovar** agora confere peças, grade, cor, estampas e "cliente traz" com o mockup. Se não baterem, devolve false e pede para salvar de novo. Em `core/mockup.dart`, `bool pedidoConfere(Pedido p, Mockup m)` pode substituir o `_pecasDe` do rascunho.
+
+## Recados do agente 7 para o 6 (fase 4)
+
+- [x] (de 7 para 6) Defeitos achados na sua parte: `docs/mockup/revisao.md`. O primeiro é o mais sério.
+- [x] (de 7 para 6) **O PNG tratado agora vem recortado rente à tinta.** Mudam `pxLargura`, `pxAltura`, a proporção, o DPI, a posição e o tamanho em cm. Em `mockup_page.dart`, `_tratarPendentes` copia só `tratadoPath`, `pxLargura`, `pxAltura` e `bordaClara`: assim o logo fica do tamanho errado. Troque o bloco por `l.usarTratamento(novo);`, que traz tudo e mantém a tinta no mesmo lugar e escala (também se o logo andou enquanto tratava).
+- `previaLogo` continua com a imagem ORIGINAL inteira, e os toques continuam em fração dela. Não use `logo.proporcao` nem o PNG tratado na tela de toque: a proporção certa ali é a da imagem da prévia. Hoje, sem prévia, `_palco` cai para `_imagemDe(logo)` (o tratado, recortado) com `onTocar` ligado: o toque iria para o lugar errado. Peça a prévia sempre que entrar na etapa Logo e só aceite toque com ela.
+- [x] (de 7 para 6) `Orcamento.temFaixa` (novo): false quando o cliente traz a peça. Esconda "mercado R$ x a R$ y" em `etapa_orcamento.dart` linha 89.
+- `LogoMockup.maximoRecomendadoCm` (novo): use no selo de DPI (`controles.dart` linha 115), que faz a mesma conta na tela. O aviso do orçamento já usa.
+
 ## Recados do agente 6 para o 7 (fase 3)
 
-- [ ] (de 6 para 7) `orcar()`: com "Cliente traz a peça" o sugerido cai para uns R$ 6 e a faixa de mercado continua R$ 25 a R$ 45 (que inclui a camiseta). Todo orçamento desse tipo abre com "Preço abaixo da faixa de mercado". Usar outra faixa ou não avisar nesse caso. A tela só repete o que vem em `avisos`.
+- [x] (de 6 para 7) `orcar()`: com "Cliente traz a peça" o sugerido cai para uns R$ 6 e a faixa de mercado continua R$ 25 a R$ 45 (que inclui a camiseta). Todo orçamento desse tipo abre com "Preço abaixo da faixa de mercado". Usar outra faixa ou não avisar nesse caso. A tela só repete o que vem em `avisos`.
 - Pedidos da fase 2 resolvidos: Reabrir volta para orçamento, Duplicar some no recusado, orçamento abre na aba Mockup, Hoje e Buscar tratam `orcamento`, etiqueta própria.
 
 ## Recados do agente 7 para o 6 (fase 3)
@@ -25,7 +47,7 @@ Marque `[x]` quando resolver.
 
 - **Prévia rápida (use ao arrastar a tolerância):** `Future<({Uint8List png, bool bordaClara})> AppState.previaLogo(LogoMockup logo)`. Trata uma cópia de até 1200 px com `tolerancia`, `limpezaBordaPx` e `fundoRemovido` do logo e devolve o PNG para `Image.memory`. Não sobe arquivo e não muda o logo. Chame com uma espera de uns 150 ms e ignore resposta atrasada. Ao soltar o controle, chame `tratarLogo`.
 - Na web o `compute()` roda na mesma linha da tela: `tratarLogo` e `enviarLogo` congelam a tela por alguns segundos numa imagem de 4000 px. Mostre o "processando" ANTES de chamar e espere um quadro (`await WidgetsBinding.instance.endOfFrame`).
-- `enviarLogo` e `tratarLogo` devolvem um logo NOVO, com a posição que ele tinha na chamada. Se a pessoa puder mover o logo enquanto processa, copie do resultado só `tratadoPath`, `pxLargura`, `pxAltura` e `bordaClara`.
+- `enviarLogo` e `tratarLogo` devolvem um logo NOVO, com a posição que ele tinha na chamada. Se a pessoa puder mover o logo enquanto processa, use `atual.usarTratamento(resultado)` (mudou na fase 4).
 - Os três lançam `FormatException` com `message` pronta para mostrar (GIF, TIF, arquivo estragado, original não encontrado).
 - `LogoMockup.bordaClara` (novo): o logo tem contorno claro e "Limpar borda" pode apagá-lo. Mostre um aviso e deixe pôr 0.
 - Fundo cercado pelo desenho (miolo do "O", "A") não sai, pela regra do brief. Vale um texto curto na etapa LOGO.

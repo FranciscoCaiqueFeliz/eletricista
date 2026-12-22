@@ -238,6 +238,7 @@ class Pedido implements Doc {
   List<MaterialPedido> materiais;
   List<MarcoPedido> marcos;
   bool clienteTrazPeca; // sem custo de peça base no Financeiro
+  bool deMockup, aprovado; // nasceu como orçamento na aba Mockup; já passou pelo Aprovar
   Pedido({
     required this.id,
     required this.codigo,
@@ -256,6 +257,8 @@ class Pedido implements Doc {
     List<MarcoPedido>? marcos,
     this.obs = '',
     this.clienteTrazPeca = false,
+    this.deMockup = false,
+    this.aprovado = false,
     required this.criadoEm,
     this.concluidoEm,
   })  : aplicacoes = aplicacoes ?? [],
@@ -263,6 +266,10 @@ class Pedido implements Doc {
         materiais = materiais ?? [],
         marcos = marcos ?? [];
   bool get ativo => kAtivos.contains(status);
+
+  /// Orçamento aberto ou recusado: só vai para a produção pelo Aprovar.
+  bool get orcamentoPendente => status == 'orcamento' || (deMockup && !aprovado);
+  bool get orcamentoRecusado => status == 'cancelado' && orcamentoPendente;
   factory Pedido.fromJson(Map<String, dynamic> j) => Pedido(
         id: toS(j['id']),
         codigo: toS(j['codigo']),
@@ -281,6 +288,8 @@ class Pedido implements Doc {
         marcos: toListMap(j['marcos']).map(MarcoPedido.fromJson).toList(),
         obs: toS(j['obs']),
         clienteTrazPeca: toB(j['clienteTrazPeca']),
+        deMockup: toB(j['deMockup'], j['status'] == 'orcamento'),
+        aprovado: toB(j['aprovado']),
         criadoEm: toI(j['criadoEm']),
         concluidoEm: toIn(j['concluidoEm']),
       );
@@ -303,6 +312,8 @@ class Pedido implements Doc {
         'marcos': marcos.map((m) => m.toJson()).toList(),
         'obs': obs,
         'clienteTrazPeca': clienteTrazPeca,
+        'deMockup': deMockup,
+        'aprovado': aprovado,
         'criadoEm': criadoEm,
         'concluidoEm': concluidoEm,
       };

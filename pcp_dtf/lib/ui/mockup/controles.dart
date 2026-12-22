@@ -111,8 +111,6 @@ class SeloDpi extends StatelessWidget {
       NivelDpi.medio => 'Perde um pouco de definição',
       NivelDpi.baixo => 'Vai sair borrado: diminua ou use um arquivo maior',
     };
-    // para baixo: o "máximo" escrito nunca pode ficar abaixo de 300 DPI
-    final maximo = (larguraMaximaCm(logo.pxLargura) * 10).floor() / 10;
     return Semantics(
       container: true,
       child: Container(
@@ -124,7 +122,7 @@ class SeloDpi extends StatelessWidget {
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(texto, style: const TextStyle(fontWeight: FontWeight.w600, height: 1.25)),
-              Text('Máximo recomendado: ${nf(maximo, 1)} cm', style: const TextStyle(fontSize: 13.5, color: Tema.textoFraco)),
+              Text('Máximo recomendado: ${nf(logo.maximoRecomendadoCm, 1)} cm', style: const TextStyle(fontSize: 13.5, color: Tema.textoFraco)),
             ]),
           ),
         ]),
@@ -218,8 +216,11 @@ class GradeTamanhos extends StatelessWidget {
 class BarraPreco extends StatelessWidget {
   final Orcamento orcamento;
   final bool temLogo;
-  final VoidCallback? onContinuar;
-  const BarraPreco({super.key, required this.orcamento, required this.temLogo, this.onContinuar});
+  final VoidCallback? onContinuar, onMandar;
+
+  /// Resposta da última ação, logo acima do preço.
+  final Widget? aviso;
+  const BarraPreco({super.key, required this.orcamento, required this.temLogo, this.onContinuar, this.onMandar, this.aviso});
   @override
   Widget build(BuildContext context) {
     final o = orcamento, temPecas = o.pecas > 0;
@@ -237,7 +238,7 @@ class BarraPreco extends StatelessWidget {
         decoration: const BoxDecoration(color: Tema.superficie, border: Border(top: BorderSide(color: Tema.linhaForte))),
         padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
         constraints: const BoxConstraints(minHeight: 66),
-        child: Row(children: [
+        child: Column(mainAxisSize: MainAxisSize.min, children: [?aviso, Row(children: [
           Expanded(
             child: falta != null
                 ? Text(falta, style: const TextStyle(color: Tema.textoFraco, fontWeight: FontWeight.w600, height: 1.25))
@@ -259,7 +260,16 @@ class BarraPreco extends StatelessWidget {
             const SizedBox(width: 10),
             FilledButton(style: FilledButton.styleFrom(minimumSize: const Size(48, 48)), onPressed: onContinuar, child: const Text('Continuar')),
           ],
-        ]),
+          if (onMandar != null) ...[
+            const SizedBox(width: 10),
+            FilledButton.icon(
+              style: FilledButton.styleFrom(minimumSize: const Size(48, 48), padding: const EdgeInsets.symmetric(horizontal: 14)),
+              onPressed: onMandar,
+              icon: const Icon(Icons.send),
+              label: const Text('Mandar no WhatsApp'),
+            ),
+          ],
+        ])]),
       ),
     );
   }

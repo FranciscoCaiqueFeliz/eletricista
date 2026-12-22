@@ -15,11 +15,10 @@ class EtapaOrcamento extends StatefulWidget {
   final AppState s;
   final RascunhoMockup r;
   final Orcamento orcamento;
-  final VoidCallback onMudou, onSalvar, onMandar, onBaixar, onAbrirWhats, onNovo;
+  final VoidCallback onMudou, onSalvar, onBaixar, onAbrirWhats, onNovo;
 
   /// Já aprovado, recusado etc.: não muda mais.
   final String? respondido;
-  final String? erro;
   const EtapaOrcamento({
     super.key,
     required this.s,
@@ -27,12 +26,10 @@ class EtapaOrcamento extends StatefulWidget {
     required this.orcamento,
     required this.onMudou,
     required this.onSalvar,
-    required this.onMandar,
     required this.onBaixar,
     required this.onAbrirWhats,
     required this.onNovo,
     this.respondido,
-    this.erro,
   });
   @override
   State<EtapaOrcamento> createState() => _EtapaOrcamentoState();
@@ -45,7 +42,7 @@ class _EtapaOrcamentoState extends State<EtapaOrcamento> {
   @override
   Widget build(BuildContext context) {
     final s = widget.s, o = widget.orcamento, temPecas = o.pecas > 0;
-    final p = s.ped(r.m.id), salvo = p != null && s.mockup(r.m.id) != null && !r.naoSalvo(s);
+    final p = s.ped(r.m.id);
     const vao = SizedBox(height: 14);
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       if (widget.respondido != null)
@@ -53,6 +50,7 @@ class _EtapaOrcamentoState extends State<EtapaOrcamento> {
       const SizedBox(height: 6),
       _cliente(),
       if (r.clienteId == null && r.cliente.trim().isNotEmpty) ...[
+        ..._jaCadastrados(),
         vao,
         CampoTexto(
           key: const ValueKey('whats'),
@@ -80,13 +78,13 @@ class _EtapaOrcamentoState extends State<EtapaOrcamento> {
           rotulo: 'Preço por peça (R\$)',
           valor: o.precoUnit,
           onChanged: (v) {
-            r.m.precoUnit = v == null || v < 0 ? 0 : v;
+            r.m.precoUnit = v == null || v < 0 ? 0 : r2(v); // centavos: o mesmo valor no texto, no salvo e no Financeiro
             widget.onMudou();
           },
         ),
         const SizedBox(height: 6),
         Wrap(spacing: 10, crossAxisAlignment: WrapCrossAlignment.center, children: [
-          Text('Sugerido ${brl(o.precoSugeridoUnit)} · mercado ${brl(o.mercadoMin)} a ${brl(o.mercadoMax)}', style: const TextStyle(fontSize: 14.5, color: Tema.textoFraco)),
+          Text('Sugerido ${brl(o.precoSugeridoUnit)}${o.temFaixa ? ' · mercado ${brl(o.mercadoMin)} a ${brl(o.mercadoMax)}' : ''}', style: const TextStyle(fontSize: 14.5, color: Tema.textoFraco)),
           if (brl(o.precoUnit) != brl(o.precoSugeridoUnit))
             TextButton(
               onPressed: () {
@@ -108,11 +106,7 @@ class _EtapaOrcamentoState extends State<EtapaOrcamento> {
       ] else
         for (final a in o.avisos) Aviso.texto(a, tipo: 'warn'),
       vao,
-      if (salvo && widget.respondido == null) Aviso.texto('Orçamento ${p.codigo} salvo. Está em Pedidos, no filtro Orçamentos, esperando a resposta do cliente.', tipo: 'ok'),
-      if (widget.erro != null) Aviso.texto(widget.erro!, tipo: 'bad'),
       if (widget.respondido == null) ...[
-        FilledButton.icon(onPressed: widget.onMandar, icon: const Icon(Icons.send), label: const Text('Mandar no WhatsApp')),
-        const SizedBox(height: 10),
         OutlinedButton.icon(onPressed: widget.onSalvar, icon: const Icon(Icons.save_outlined), label: const Text('Salvar orçamento')),
         vao,
         const Text('Se o WhatsApp não abrir com a imagem, baixe a imagem, abra a conversa com o texto pronto e anexe.', style: TextStyle(fontSize: 14, color: Tema.textoFraco, height: 1.35)),
@@ -130,6 +124,30 @@ class _EtapaOrcamentoState extends State<EtapaOrcamento> {
         Expanded(child: Text(a, style: const TextStyle(color: Tema.textoFraco))),
         Text(b, style: Tema.numero(tamanho, cor: cor)),
       ]);
+
+  /// Mesmo nome em mais de um cadastro, ou num inativo: oferece o que já existe em vez de criar mais um.
+  List<Widget> _jaCadastrados() {
+    final nome = semAcento(r.cliente.trim()), iguais = widget.s.clientes.where((c) => semAcento(c.nomeExibicao.trim()) == nome).toList();
+    if (iguais.isEmpty) return const [];
+    return [
+      const SizedBox(height: 8),
+      const Text('Já existe cadastro com esse nome. É este cliente?', style: TextStyle(color: Tema.textoFraco)),
+      for (final c in iguais)
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            onPressed: () {
+              r
+                ..cliente = c.nomeExibicao
+                ..clienteId = c.id;
+              widget.onMudou();
+            },
+            icon: const Icon(Icons.person_outline),
+            label: Text(['Usar ${c.nomeExibicao}', formatarTel(c.whatsapp.isNotEmpty ? c.whatsapp : c.telefone), if (!c.ativo) 'inativo'].where((x) => x.isNotEmpty).join(' · ')),
+          ),
+        ),
+    ];
+  }
 
   Widget _cliente() {
     final s = widget.s;

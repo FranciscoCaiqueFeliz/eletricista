@@ -372,6 +372,44 @@ img.Image reduzirSeMaior(img.Image im, int maxPx) {
 /// Cópia pequena para a prévia (lado maior com até [maxPx]).
 img.Image miniatura(img.Image im, int maxPx) => reduzirSeMaior(im, maxPx);
 
+/// Retângulo rente à tinta (x, y, largura, altura em pixels), com 1 px de folga. Ignora transparência residual e
+/// pontos soltos de até 2 px. null = não sobrou nada.
+({int x, int y, int largura, int altura})? areaDaTinta(img.Image im) {
+  final w = im.width, h = im.height;
+  if (!im.hasAlpha) return (x: 0, y: 0, largura: w, altura: h);
+  final d = _rgba(im), l = w * 4;
+  bool tinta(int i) => d[i + 3] >= 32;
+  ({int x, int y, int largura, int altura})? medir(bool Function(int x, int y, int i) vale) {
+    var x0 = w, x1 = -1, y0 = h, y1 = -1;
+    for (var y = 0, i = 0; y < h; y++) {
+      for (var x = 0; x < w; x++, i += 4) {
+        // dentro do que já foi medido não muda nada
+        if (y0 <= y && x >= x0 && x <= x1 && y <= y1) continue;
+        if (!tinta(i) || !vale(x, y, i)) continue;
+        x0 = min(x0, x);
+        x1 = max(x1, x);
+        y0 = min(y0, y);
+        y1 = max(y1, y);
+      }
+    }
+    if (x1 < 0) return null;
+    x0 = max(0, x0 - 1);
+    y0 = max(0, y0 - 1);
+    return (x: x0, y: y0, largura: min(w - 1, x1 + 1) - x0 + 1, altura: min(h - 1, y1 + 1) - y0 + 1);
+  }
+
+  return medir((x, y, i) {
+        var n = 0;
+        for (var v = max(0, y - 1); v <= min(h - 1, y + 1); v++) {
+          for (var u = max(0, x - 1); u <= min(w - 1, x + 1); u++) {
+            if ((u != x || v != y) && tinta(v * l + u * 4) && ++n == 2) return true;
+          }
+        }
+        return false;
+      }) ??
+      medir((_, _, _) => true); // só pontinhos: é o que tem
+}
+
 // ---------------------------------------------------------------- do arquivo ao PNG (corpo do compute)
 bool _ehPng(Uint8List b) => b.length > 8 && b[0] == 0x89 && b[1] == 0x50 && b[2] == 0x4e && b[3] == 0x47;
 bool _ehJpg(Uint8List b) => b.length > 3 && b[0] == 0xff && b[1] == 0xd8 && b[2] == 0xff;
@@ -391,10 +429,12 @@ img.Image? abrirLogo(Uint8List b) => _abrir(b)?.$1;
   }
 }
 
-typedef TratoLogo = ({Uint8List bytes, bool fundoRemovido, double tolerancia, int limpezaBordaPx, List<({double x, double y})> toques, int? maxPx});
-typedef LogoTratado = ({Uint8List png, int largura, int altura, bool bordaClara, bool origemPng});
+typedef TratoLogo = ({Uint8List bytes, bool fundoRemovido, double tolerancia, int limpezaBordaPx, List<({double x, double y})> toques, int? maxPx, bool recortar});
+typedef LogoTratado = ({Uint8List png, int largura, int altura, bool bordaClara, bool origemPng, ({double x, double y, double largura, double altura})? recorte});
 
-/// Abre, reduz (se [TratoLogo.maxPx]), tira o fundo, aplica os toques, limpa a borda e grava em PNG. Com "manter fundo" só troca o formato.
+/// Abre, reduz (se [TratoLogo.maxPx]), tira o fundo, aplica os toques, limpa a borda, recorta rente à tinta (se
+/// [TratoLogo.recortar]) e grava em PNG. Com "manter fundo" só troca o formato.
+/// [LogoTratado.recorte] em fração da imagem original; null = o logo ficou todo apagado (sai inteiro, sem recorte).
 /// null = não é PNG nem JPG válido.
 LogoTratado? tratarBytes(TratoLogo t) {
   final a = _abrir(t.bytes);
@@ -403,12 +443,18 @@ LogoTratado? tratarBytes(TratoLogo t) {
   final png = _ehPng(t.bytes);
   var im = t.maxPx == null ? aberto : reduzirSeMaior(aberto, t.maxPx!);
   var clara = false;
+  ({double x, double y, double largura, double altura})? recorte = (x: 0, y: 0, largura: 1, altura: 1);
   if (t.fundoRemovido) {
     im = apagarToques(removerFundo(im, tolerancia: t.tolerancia), t.toques, tolerancia: t.tolerancia);
     clara = temBordaClara(im);
     im = limparBorda(im, t.limpezaBordaPx);
+    if (t.recortar) {
+      final a = areaDaTinta(im), w = im.width, h = im.height;
+      recorte = a == null ? null : (x: a.x / w, y: a.y / h, largura: a.largura / w, altura: a.altura / h);
+      if (a != null && (a.largura < w || a.altura < h)) im = img.copyCrop(im, x: a.x, y: a.y, width: a.largura, height: a.altura);
+    }
   } else if (png && !girada && identical(im, aberto)) {
-    return (png: t.bytes, largura: im.width, altura: im.height, bordaClara: false, origemPng: true);
+    return (png: t.bytes, largura: im.width, altura: im.height, bordaClara: false, origemPng: true, recorte: recorte);
   }
-  return (png: img.encodePng(im, level: 4, singleFrame: true), largura: im.width, altura: im.height, bordaClara: clara, origemPng: png);
+  return (png: img.encodePng(im, level: 4, singleFrame: true), largura: im.width, altura: im.height, bordaClara: clara, origemPng: png, recorte: recorte);
 }

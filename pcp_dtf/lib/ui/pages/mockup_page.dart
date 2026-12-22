@@ -1,6 +1,8 @@
 // Mockup: do logo do cliente ao orçamento.
 // Etapas: tratar o logo; posicionar; cor da malha e quantidade por tamanho; orçamento.
 import 'dart:async';
+import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -28,6 +30,7 @@ import '../widgets/common.dart';
 
 const _kEtapas = ['Logo', 'Posição', 'Cor e tamanho', 'Orçamento'];
 const _kPassoCm = .5;
+const _kNaoAbriu = 'O logo não abriu. Confira a internet e tente de novo.';
 
 class MockupPage extends StatefulWidget {
   const MockupPage({super.key});
@@ -39,15 +42,14 @@ class _MockupPageState extends State<MockupPage> with TickerProviderStateMixin {
   late RascunhoMockup r;
   Face face = Face.frente;
   bool emGesto = false, sobrePreto = false;
-  String? ocupado; // o que está fazendo: trava a tela e aparece sobre o palco
-  String? erro;
   CorCamiseta? corAnterior;
   Offset? origemCor;
   final _abrindo = <String>{};
-  bool _iniciado = false;
+  bool _iniciado = false, _ligado = false;
 
   // prévia do tratamento, enquanto o arquivo definitivo não é refeito
-  final _previas = <Face, ui.Image>{};
+  final _previas = <Face, (String, ui.Image)>{}; // com o ajuste que ela mostra
+  bool _previaFalhou = false;
   Timer? _espera;
   int _pedido = 0;
   final _chaveImagem = GlobalKey();
@@ -58,6 +60,11 @@ class _MockupPageState extends State<MockupPage> with TickerProviderStateMixin {
       // a malha anterior só existe enquanto a nova abre por cima
       if (e.isCompleted && mounted) setState(() => corAnterior = null);
     });
+
+  // trava a tela e aparece sobre o palco
+  String? get ocupado => r.ocupado;
+  String? get erro => r.erro;
+  set erro(String? v) => r.erro = v;
 
   AppState get s => AppScope.of(context);
   bool get semMov => MediaQuery.maybeDisableAnimationsOf(context) ?? false;
@@ -74,18 +81,31 @@ class _MockupPageState extends State<MockupPage> with TickerProviderStateMixin {
   }
 
   void _usar(RascunhoMockup novo) {
-    r = novo;
-    erro = null;
+    if (_ligado) r.removeListener(_rascunhoMudou);
+    _ligado = true;
+    r = novo..addListener(_rascunhoMudou);
     _previas.clear();
     if (m.logoDe(face) == null && m.logos.isNotEmpty) face = m.logos.first.face;
     for (final l in m.logos) {
       _abrirImagem(l);
     }
-    if (r.porTratar.contains(face)) _pedirPrevia(Duration.zero);
+    _garantirPrevia();
+  }
+
+  /// Terminou algo começado aqui ou na tela que estava aberta antes da troca de aba.
+  void _rascunhoMudou() {
+    if (!mounted) return;
+    setState(() {});
+    if (ocupado != null) return;
+    for (final l in m.logos) {
+      _abrirImagem(l);
+    }
+    _garantirPrevia();
   }
 
   @override
   void dispose() {
+    r.removeListener(_rascunhoMudou);
     _espera?.cancel();
     cola.dispose();
     revelacao.dispose();
@@ -100,9 +120,11 @@ class _MockupPageState extends State<MockupPage> with TickerProviderStateMixin {
       final b = await s.repo.baixarArquivo(path);
       if (b == null) throw StateError('arquivo não encontrado');
       RascunhoMockup.imagens[path] = await abrirLogo(b);
-      if (mounted) _assentar();
+      if (!mounted) return;
+      if (erro == _kNaoAbriu) erro = null;
+      _assentar();
     } catch (_) {
-      if (mounted) setState(() => erro = 'Não foi possível abrir o logo. Remova e escolha o arquivo de novo.');
+      if (mounted) setState(() => erro = _kNaoAbriu);
     } finally {
       _abrindo.remove(path);
     }
@@ -117,21 +139,24 @@ class _MockupPageState extends State<MockupPage> with TickerProviderStateMixin {
 
   /// Mostra [texto] e só então começa: na web o trabalho pesado trava a tela, e o aviso precisa já estar pintado.
   Future<T?> _ocupar<T>(String texto, Future<T> Function() f) async {
-    if (ocupado != null) return null;
-    setState(() {
-      ocupado = texto;
-      erro = null;
-    });
+    final d = r;
+    if (d.ocupado != null) return null;
+    d
+      ..ocupado = texto
+      ..erro = null
+      ..avisar();
     try {
       await WidgetsBinding.instance.endOfFrame;
       await Future<void>.delayed(const Duration(milliseconds: 40));
       return await f();
     } on FormatException catch (e) {
-      if (mounted) setState(() => erro = e.message);
+      d.erro = e.message;
     } catch (_) {
-      if (mounted) setState(() => erro = 'Não deu certo agora. Confira a internet e tente de novo.');
+      d.erro = 'Não deu certo agora. Confira a internet e tente de novo.';
     } finally {
-      if (mounted) setState(() => ocupado = null);
+      d
+        ..ocupado = null
+        ..avisar();
     }
     return null;
   }
@@ -147,12 +172,12 @@ class _MockupPageState extends State<MockupPage> with TickerProviderStateMixin {
       if (mounted) setState(() => erro = 'Não foi possível abrir a escolha de arquivos.');
       return;
     }
-    if (arq == null || !mounted) return;
+    if (arq == null || !identical(RascunhoMockup.atual(st), dono)) return;
     final nome = arq.name, bytes = arq.readAsBytes;
     await _ocupar('Tratando o logo…', () async {
       var l = await st.enviarLogo(dono.m.id, f, await bytes(), nome);
-      if (!mounted || r != dono) return;
-      final velho = m.logoDe(f);
+      // daqui em diante vale mesmo se a pessoa trocou de aba: o rascunho é o mesmo
+      final velho = dono.m.logoDe(f);
       if (velho != null) {
         // trocar o arquivo não desfaz a posição: mesma largura, mesmo centro
         l = prenderNaArea(l..larguraCm = velho.larguraCm);
@@ -164,20 +189,24 @@ class _MockupPageState extends State<MockupPage> with TickerProviderStateMixin {
       _pedido++;
       _espera?.cancel();
       _previas.remove(f);
-      r.porTratar.remove(f);
-      _porLogo(l);
-      r.etapa = 0;
-      await _abrirImagem(l);
+      dono.porTratar.remove(f);
+      dono.mudar(st, () => _porLogo(l));
+      dono.etapa = 0;
+      if (mounted) await _abrirImagem(l);
     });
   }
 
-  void _remover() => setState(() {
-        _pedido++;
-        m.logos = [...m.logos.where((l) => l.face != face)];
-        _previas.remove(face);
-        r.porTratar.remove(face);
-        erro = null;
-      });
+  Future<void> _remover() async {
+    final f = face;
+    if (!await confirmar(context, 'Remover o logo ${f == Face.frente ? 'da frente' : 'das costas'}? O tratamento e a posição dele se perdem.', sim: 'Remover', nao: 'Voltar') || !mounted) return;
+    setState(() {
+      _pedido++;
+      r.mudar(s, () => m.logos = [...m.logos.where((l) => l.face != f)]);
+      _previas.remove(f);
+      r.porTratar.remove(f);
+      erro = null;
+    });
+  }
 
   // ---------- tratamento do fundo
   void _ajustar(LogoMockup l) {
@@ -189,27 +218,42 @@ class _MockupPageState extends State<MockupPage> with TickerProviderStateMixin {
     _pedirPrevia(const Duration(milliseconds: 150));
   }
 
+  /// A etapa Logo mostra a imagem inteira, não a recortada que vai para a camiseta: os toques são frações dela.
+  void _garantirPrevia() {
+    if (etapa == 0 && logo != null && _previas[face]?.$1 != _ajusteDe(logo!)) _pedirPrevia(Duration.zero);
+  }
+
+  static String _ajusteDe(LogoMockup l) =>
+      jsonEncode([l.origemPath, l.fundoRemovido, l.tolerancia, l.limpezaBordaPx, for (final t in l.toques) [t.x, t.y]]);
+
   void _pedirPrevia(Duration espera) {
     final n = ++_pedido, f = face, st = s;
     _espera?.cancel();
     _espera = Timer(espera, () async {
       final l = m.logoDe(f);
       if (l == null || !mounted) return;
+      final ajuste = _ajusteDe(l);
+      if (_previaFalhou) setState(() => _previaFalhou = false);
       try {
         final p = await st.previaLogo(l);
         final im = await abrirLogo(p.png);
         if (!mounted || n != _pedido) return;
         setState(() {
-          _previas[f] = im;
+          _previas[f] = (ajuste, im);
           m.logoDe(f)?.bordaClara = p.bordaClara;
         });
       } on FormatException catch (e) {
-        if (mounted && n == _pedido) setState(() => erro = e.message);
+        if (mounted && n == _pedido) _falhouPrevia(e.message);
       } catch (_) {
-        if (mounted && n == _pedido) setState(() => erro = 'A prévia não abriu. Confira a internet e tente de novo.');
+        if (mounted && n == _pedido) _falhouPrevia('A prévia não abriu. Confira a internet e tente de novo.');
       }
     });
   }
+
+  void _falhouPrevia(String motivo) => setState(() {
+        erro = motivo;
+        _previaFalhou = true;
+      });
 
   void _tocou(ToqueLogo? t) {
     final l = logo;
@@ -228,18 +272,13 @@ class _MockupPageState extends State<MockupPage> with TickerProviderStateMixin {
         final l = dono.m.logoDe(f);
         if (l != null) {
           final novo = await st.tratarLogo(dono.m.id, l);
-          l
-            ..tratadoPath = novo.tratadoPath
-            ..pxLargura = novo.pxLargura
-            ..pxAltura = novo.pxAltura
-            ..bordaClara = novo.bordaClara;
+          dono.mudar(st, () => l.usarTratamento(novo));
           if (mounted) await _abrirImagem(l);
         }
-        dono.porTratar.remove(f);
-        _pedido++;
-        _previas.remove(f);
+        // mexeram no logo enquanto tratava: este resultado já não vale
+        if (identical(dono.m.logoDe(f), l)) dono.porTratar.remove(f);
       }
-      return true;
+      return dono.porTratar.isEmpty;
     });
     return ok == true && mounted;
   }
@@ -251,6 +290,7 @@ class _MockupPageState extends State<MockupPage> with TickerProviderStateMixin {
       r.etapa = i;
       erro = null;
     });
+    _garantirPrevia();
   }
 
   // ---------- salvar e mandar
@@ -259,10 +299,17 @@ class _MockupPageState extends State<MockupPage> with TickerProviderStateMixin {
     return p == null || p.status == 'orcamento' ? null : kStatusPedido[p.status] ?? p.status;
   }
 
+  bool get _semImagem => m.logos.any((l) => _imagemDe(l) == null);
+
   String? _falta() {
     if (m.logos.isEmpty) return 'Falta o logo. Escolha um arquivo na etapa Logo.';
     if (m.pecas == 0) return 'Falta a quantidade de peças. Informe na etapa Cor e tamanho.';
-    if (m.logos.any((l) => _imagemDe(l) == null)) return 'O logo ainda está abrindo. Espere um instante e tente de novo.';
+    if (_semImagem) {
+      for (final l in m.logos) {
+        _abrirImagem(l);
+      }
+      return _kNaoAbriu; // some sozinho quando abrir
+    }
     if (r.cliente.trim().isEmpty) return 'Informe o cliente.';
     if (r.clienteId == null && r.whatsapp.isNotEmpty && r.whatsapp.length < 10) return 'WhatsApp incompleto: coloque o DDD e o número.';
     return null;
@@ -270,7 +317,7 @@ class _MockupPageState extends State<MockupPage> with TickerProviderStateMixin {
 
   bool _podeSeguir({bool soImagem = false}) {
     var f = _falta();
-    if (soImagem && m.logos.isNotEmpty && m.logos.every((l) => _imagemDe(l) != null)) f = null;
+    if (soImagem && m.logos.isNotEmpty && !_semImagem) f = null;
     setState(() => erro = f);
     return f == null;
   }
@@ -280,11 +327,16 @@ class _MockupPageState extends State<MockupPage> with TickerProviderStateMixin {
     return c == null ? r.whatsapp : (c.whatsapp.isNotEmpty ? c.whatsapp : c.telefone);
   }
 
-  String _texto() => textoWhatsApp(m, s.orcamentoDe(m), cliente: r.cliente.trim(), codigo: s.ped(m.id)?.codigo ?? s.proxCodigo(), prazo: r.prazo);
+  /// null = a lista de pedidos não chegou e não há código para pôr no texto (o aviso já apareceu).
+  String? _texto() {
+    final codigo = s.codigoDoMockup(m.id);
+    return codigo == null ? null : textoWhatsApp(m, s.orcamentoDe(m), cliente: r.cliente.trim(), codigo: codigo, prazo: r.prazo);
+  }
+
   String get _nomeJpg => 'mockup-${semAcento(r.cliente.trim()).replaceAll(RegExp('[^a-z0-9]+'), '-')}.jpg'.replaceAll('--', '-').replaceAll('-.', '.');
 
   Future<bool> _gravar(AppState st, Uint8List jpg) async {
-    final d = r, nome = d.cliente.trim();
+    final d = r, nome = d.cliente.trim(), antes = RascunhoMockup.ficha(d.m);
     if (d.clienteId == null) {
       final novo = Cliente(id: uid('cli'), tipo: 'PF', nome: nome, whatsapp: d.whatsapp, criadoEm: agoraMs());
       st.put(Col.clientes, novo);
@@ -292,28 +344,30 @@ class _MockupPageState extends State<MockupPage> with TickerProviderStateMixin {
     }
     final p = await st.salvarOrcamento(d.m, cliente: nome, clienteId: d.clienteId, prazo: d.prazo, precoUnit: d.m.precoUnit, previewJpg: jpg);
     if (p == null) return false;
-    d
-      ..cliente = nome
-      ..m = st.mockup(d.m.id)!.copy();
+    // digitaram enquanto salvava: a mudança fica, como não salva
+    if (RascunhoMockup.ficha(d.m) == antes) d.m = st.mockup(d.m.id)!.copy();
+    if (d.cliente.trim() == nome) d.cliente = nome;
     // a confirmação já aparece junto dos botões, e o aviso flutuante os cobriria
     if (mounted) ScaffoldMessenger.maybeOf(context)?.removeCurrentSnackBar();
     return true;
   }
 
   Future<void> _salvar() async {
-    final st = s;
+    final st = s, dono = r;
     if (ocupado != null || !_podeSeguir()) return;
     await _ocupar('Salvando o orçamento…', () async {
-      if (!await _gravar(st, await fotografar(_chaveImagem)) && mounted) erro = 'O orçamento não foi salvo.';
+      if (!await _gravar(st, await fotografar(_chaveImagem))) dono.erro = 'O orçamento não foi salvo.';
     });
   }
 
   Future<void> _mandar() async {
-    final st = s;
+    final st = s, dono = r;
     if (ocupado != null || !_podeSeguir()) return;
+    final texto = _texto();
+    if (texto == null) return;
     String? falha;
     await _ocupar('Preparando a imagem…', () async {
-      final texto = _texto(), nome = _nomeJpg;
+      final nome = _nomeJpg;
       final jpg = await fotografar(_chaveImagem);
       // salva ao mesmo tempo: o navegador só abre o compartilhar logo depois do toque
       final salvando = _gravar(st, jpg);
@@ -329,17 +383,19 @@ class _MockupPageState extends State<MockupPage> with TickerProviderStateMixin {
         falha = 'Este aparelho não compartilha imagem direto. Use “Baixar imagem” e depois “Abrir WhatsApp com o texto”.';
       }
       if (!await salvando) falha = 'O orçamento não foi salvo. ${falha ?? ''}'.trim();
+      if (falha != null) dono.erro = falha;
     });
-    if (mounted && falha != null) setState(() => erro = falha);
   }
 
   Future<void> _abrirWhats() async {
-    final st = s;
+    final st = s, dono = r;
     if (ocupado != null || !_podeSeguir()) return;
+    final texto = _texto();
+    if (texto == null) return;
     // antes de qualquer espera, senão o navegador bloqueia a janela nova
-    unawaited(abrirLink(linkWhatsApp(_fone, _texto())));
+    unawaited(abrirLink(linkWhatsApp(_fone, texto)));
     await _ocupar('Salvando o orçamento…', () async {
-      if (!await _gravar(st, await fotografar(_chaveImagem)) && mounted) erro = 'O orçamento não foi salvo.';
+      if (!await _gravar(st, await fotografar(_chaveImagem))) dono.erro = 'O orçamento não foi salvo.';
     });
   }
 
@@ -363,8 +419,10 @@ class _MockupPageState extends State<MockupPage> with TickerProviderStateMixin {
   void _atalho(Atalho a) {
     final alvo = m.logoDe(a.face) ?? logo;
     if (alvo == null) return;
-    m.logos = [...m.logos.where((l) => l != alvo)];
-    _porLogo(aplicarAtalho(alvo, a));
+    r.mudar(s, () {
+      m.logos = [...m.logos.where((l) => l != alvo)];
+      _porLogo(aplicarAtalho(alvo, a));
+    });
     face = a.face;
     _assentar();
   }
@@ -377,7 +435,7 @@ class _MockupPageState extends State<MockupPage> with TickerProviderStateMixin {
     final novo = prenderNaArea(l);
     novo.xCm = logo!.xCm + (logo!.larguraCm - novo.larguraCm) / 2;
     novo.yCm = logo!.yCm + (h - novo.alturaCm) / 2;
-    setState(() => _porLogo(prenderNaArea(novo)));
+    setState(() => r.mudar(s, () => _porLogo(prenderNaArea(novo))));
   }
 
   void _cor(CorCamiseta c, Offset origem) {
@@ -415,24 +473,23 @@ class _MockupPageState extends State<MockupPage> with TickerProviderStateMixin {
             r: r,
             orcamento: orcamento,
             respondido: respondido,
-            erro: erro,
-            onMudou: () => setState(() {}),
+            onMudou: () => setState(() => erro = null),
             onSalvar: _salvar,
-            onMandar: _mandar,
             onBaixar: _baixar,
             onAbrirWhats: _abrirWhats,
             onNovo: _novo,
           ),
         ],
     };
-    final barra = BarraPreco(orcamento: orcamento, temLogo: m.logos.isNotEmpty, onContinuar: etapa < _kEtapas.length - 1 ? () => _ir(etapa + 1) : null);
+    final barra = BarraPreco(orcamento: orcamento, temLogo: m.logos.isNotEmpty, onContinuar: etapa < _kEtapas.length - 1 ? () => _ir(etapa + 1) : null,
+        onMandar: etapa == 3 && respondido == null ? _mandar : null, aviso: etapa == 3 ? _avisoOrcamento(respondido) : null);
 
     final Widget corpo;
     if (larga) {
       corpo = Padding(
         padding: const EdgeInsets.all(20),
         child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Expanded(child: _quadro(etapa == 3 ? ColoredBox(color: Tema.superficie, child: Center(child: _imagemCliente())) : _palco(larga))),
+          Expanded(child: _quadro(etapa == 3 ? FundoEstudio(child: Padding(padding: const EdgeInsets.all(8), child: _imagemCliente())) : _palco(larga))),
           const SizedBox(width: 24),
           SizedBox(
             width: 360,
@@ -453,7 +510,14 @@ class _MockupPageState extends State<MockupPage> with TickerProviderStateMixin {
         if (etapa == 3)
           ClipRRect(
             borderRadius: BorderRadius.circular(Tema.raio),
-            child: Column(children: [Stack(children: [_imagemCliente(), if (ocupado != null) Positioned.fill(child: _aviso())]), const FaixaTintas()]),
+            child: Column(children: [
+              // com um lado só a peça fica grande, mas sem empurrar os campos para longe
+              AspectRatio(
+                aspectRatio: math.max(1.25, ImagemCliente.proporcao(m)),
+                child: Stack(fit: StackFit.expand, children: [FundoEstudio(child: _imagemCliente()), if (ocupado != null) _aviso()]),
+              ),
+              const FaixaTintas(),
+            ]),
           )
         else
           AspectRatio(aspectRatio: kQuadroCamiseta.width / (kQuadroCamiseta.height + 2), child: _quadro(_palco(larga))),
@@ -464,16 +528,41 @@ class _MockupPageState extends State<MockupPage> with TickerProviderStateMixin {
     return AbsorbPointer(absorbing: ocupado != null, child: Column(children: [Expanded(child: corpo), barra]));
   }
 
+  Widget? _avisoOrcamento(String? respondido) {
+    final p = s.ped(m.id);
+    if (erro != null) return _avisoErro();
+    if (p == null || respondido != null || s.mockup(m.id) == null || r.naoSalvo(s)) return null;
+    return Aviso.texto('Orçamento ${p.codigo} salvo em Pedidos.', tipo: 'ok');
+  }
+
   Widget _imagemCliente() => ImagemCliente(chave: _chaveImagem, mockup: m, imagemDe: _imagemDe);
 
   Widget _palco(bool larga) {
-    final previa = _previas[face] ?? _imagemDe(logo);
+    // a de outro arquivo não serve; a do mesmo, com ajuste antigo, fica até a nova chegar
+    final guardada = _previas[face], previa = guardada != null && guardada.$1.startsWith('[${jsonEncode(logo?.origemPath)},') ? guardada.$2 : null;
     // no celular, posicionar com o tronco aproximado; a peça inteira volta na etapa da cor
     final perto = !larga && etapa == 1 && logo != null;
     return AnimatedSwitcher(
       duration: semMov ? Duration.zero : const Duration(milliseconds: 150),
-      child: etapa == 0 && logo != null && previa != null
-          ? PreviaLogo(key: ValueKey(('logo', face)), imagem: previa, sobrePreto: sobrePreto, onTocar: logo!.fundoRemovido ? _tocou : null)
+      child: etapa == 0 && logo != null
+          ? previa == null
+              ? ColoredBox(
+                  key: const ValueKey('esperando'),
+                  color: Tema.superficie2,
+                  child: Center(
+                    child: _previaFalhou
+                        ? OutlinedButton.icon(
+                            onPressed: () {
+                              setState(() => erro = null);
+                              _pedirPrevia(Duration.zero);
+                            },
+                            icon: const Icon(Icons.refresh),
+                            label: const Text('Tentar de novo'),
+                          )
+                        : const CircularProgressIndicator(),
+                  ),
+                )
+              : PreviaLogo(key: ValueKey(('logo', face)), imagem: previa, sobrePreto: sobrePreto, onTocar: logo!.fundoRemovido ? _tocou : null)
           : PalcoCamiseta(
               key: ValueKey((face, perto)),
               cor: corCamiseta(m.corId),
@@ -486,7 +575,7 @@ class _MockupPageState extends State<MockupPage> with TickerProviderStateMixin {
               revelacao: revelacao,
               origemCor: origemCor,
               emGesto: emGesto,
-              onMudou: etapa == 1 ? (l) => setState(() => _porLogo(l)) : null,
+              onMudou: etapa == 1 ? (l) => setState(() => r.mudar(s, () => _porLogo(l))) : null,
               onGesto: (g) {
                 setState(() => emGesto = g);
                 if (!g) _assentar();
@@ -525,7 +614,7 @@ class _MockupPageState extends State<MockupPage> with TickerProviderStateMixin {
             face = v.first;
             erro = null;
           });
-          if (r.porTratar.contains(face) && !_previas.containsKey(face)) _pedirPrevia(Duration.zero);
+          _garantirPrevia();
         },
       );
 
@@ -552,7 +641,7 @@ class _MockupPageState extends State<MockupPage> with TickerProviderStateMixin {
     return [
       _faces(),
       vao,
-      if (erro != null) Aviso.texto(erro!, tipo: 'bad', onFechar: () => setState(() => erro = null)),
+      if (erro != null) _avisoErro(),
       if (l == null)
         ..._semLogo()
       else ...[
@@ -607,12 +696,42 @@ class _MockupPageState extends State<MockupPage> with TickerProviderStateMixin {
       ],
       _faces(),
       vao,
-      if (erro != null) Aviso.texto(erro!, tipo: 'bad', onFechar: () => setState(() => erro = null)),
+      if (erro != null) _avisoErro(),
       if (l == null) ..._semLogo() else _acoesLogo(),
     ];
   }
 
+  /// Preço digitado à mão não acompanha a quantidade: mostra o sugerido novo ao lado.
+  List<Widget> _precoDigitado() {
+    final o = s.orcamentoDe(m);
+    if (o.pecas == 0 || m.precoUnit <= 0 || brl(o.precoUnit) == brl(o.precoSugeridoUnit)) return const [];
+    return [
+      const SizedBox(height: 8),
+      Text('Preço digitado: ${brl(o.precoUnit)} por peça. O sugerido agora é ${brl(o.precoSugeridoUnit)}.', style: const TextStyle(height: 1.35)),
+      Align(alignment: Alignment.centerLeft, child: TextButton(onPressed: () => setState(() => m.precoUnit = 0), child: const Text('Usar o sugerido'))),
+    ];
+  }
+
+  Widget _avisoErro() => Aviso(
+        tipo: 'bad',
+        onFechar: () => setState(() => erro = null),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(erro!),
+          if (erro == _kNaoAbriu)
+            TextButton(
+              onPressed: () {
+                setState(() => erro = null);
+                for (final l in m.logos) {
+                  _abrirImagem(l);
+                }
+              },
+              child: const Text('Tentar de novo'),
+            ),
+        ]),
+      );
+
   List<Widget> _controlesCor() => [
+        if (erro != null) _avisoErro(),
         _faces(),
         const SizedBox(height: 16),
         CoresMalha(corId: m.corId, onEscolher: _cor),
@@ -625,7 +744,7 @@ class _MockupPageState extends State<MockupPage> with TickerProviderStateMixin {
         const SizedBox(height: 10),
         GradeTamanhos(
           grade: m.grade,
-          onMudar: (t, n) => setState(() => m.grade = {for (final x in kTamanhos) if ((x == t ? n : m.grade[x] ?? 0) > 0) x: x == t ? n : m.grade[x]!}),
+          onMudar: (t, n) => setState(() => r.mudar(s, () => m.grade = {for (final x in kTamanhos) if ((x == t ? n : m.grade[x] ?? 0) > 0) x: x == t ? n : m.grade[x]!})),
         ),
         const SizedBox(height: 8),
         SwitchListTile(
@@ -633,7 +752,8 @@ class _MockupPageState extends State<MockupPage> with TickerProviderStateMixin {
           title: const Text('Cliente traz a peça'),
           subtitle: const Text('A estamparia só imprime e prensa.'),
           value: m.clienteTrazPeca,
-          onChanged: (v) => setState(() => m.clienteTrazPeca = v),
+          onChanged: (v) => setState(() => r.mudar(s, () => m.clienteTrazPeca = v)),
         ),
+        ..._precoDigitado(),
       ];
 }

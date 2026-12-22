@@ -139,17 +139,20 @@ void main() {
       img.fillRect(im, x1: 100, y1: 50, x2: 300, y2: 150, color: img.ColorRgb8(0, 0, 0));
       final jpg = img.encodeJpg(im);
       final l = await s.enviarLogo('m1', Face.costas, jpg, 'logo.jpg');
-      expect((l.face, l.pxLargura, l.pxAltura, l.larguraCm, l.alturaCm), (Face.costas, 400, 200, 28.0, 14.0));
-      expect(l.dpi, closeTo(400 / (28 / 2.54), 1e-6));
+      // desenho de 201 x 101 px numa folha de 400 x 200: valem os pixels da tinta (mais 1 de folga)
+      expect((l.face, l.larguraCm), (Face.costas, 28.0));
+      expect(l.pxLargura, closeTo(203, 2));
+      expect(l.pxAltura, closeTo(103, 2));
+      expect(l.alturaCm, closeTo(28 * l.pxAltura / l.pxLargura, 1e-9));
+      expect(l.dpi, closeTo(l.pxLargura / (28 / 2.54), 1e-6));
       expect(await s.repo.baixarArquivo(l.origemPath!), jpg);
-      Future<num> canto(LogoMockup l) async => img.decodePng((await s.repo.baixarArquivo(l.tratadoPath!))!)!.getPixel(0, 0).a;
-      expect(await canto(l), 0);
+      Future<img.Image> png(LogoMockup l) async => img.decodePng((await s.repo.baixarArquivo(l.tratadoPath!))!)!;
+      expect(((await png(l)).width, (await png(l)).height), (l.pxLargura, l.pxAltura));
 
-      l.xCm = 12;
       final m = await s.tratarLogo('m1', l.copy()..fundoRemovido = false);
       expect(m.tratadoPath, isNot(l.tratadoPath));
-      expect((m.origemPath, m.xCm, m.fundoRemovido), (l.origemPath, 12, false));
-      expect(await canto(m), 255);
+      expect((m.origemPath, m.fundoRemovido, m.recorte), (l.origemPath, false, kImagemInteira));
+      expect((m.pxLargura, m.pxAltura, (await png(m)).getPixel(0, 0).a), (400, 200, 255)); // manter fundo não recorta
       expect(await s.repo.baixarArquivo(l.origemPath!), jpg);
 
       await expectLater(s.enviarLogo('m1', Face.frente, Uint8List.fromList([1, 2, 3]), 'x.gif'), throwsFormatException);
@@ -175,11 +178,12 @@ void main() {
 
     test('salva e responde o orçamento', () async {
       final s = await socio();
+      await Future<void>.delayed(const Duration(milliseconds: 20)); // sem a lista de pedidos não salva
       expect(await s.salvarOrcamento(Mockup(id: 'm1'), cliente: 'Ana'), isNull); // sem peças
       final p = await s.salvarOrcamento(Mockup(id: 'm1', grade: {'M': 4}), cliente: 'Ana', precoUnit: 40, previewJpg: Uint8List(3));
       expect((p!.id, s.ped('m1')!.status, s.mockup('m1')!.precoUnit), ('m1', 'orcamento', 40.0));
       expect(s.mockup('m1')!.previewPath, isNotNull);
-      expect(s.aprovarOrcamento('m1'), isTrue);
+      expect(await s.aprovarOrcamento('m1'), isTrue);
       expect(s.ped('m1')!.status, 'novo');
       s.recusarOrcamento('m1'); // já respondido: não muda
       expect(s.ped('m1')!.status, 'novo');
@@ -195,10 +199,97 @@ void main() {
       return img.encodePng(img.fillCircle(im, x: 200, y: 200, radius: 50, color: img.ColorRgb8(255, 255, 255)));
     }
 
+    group('recorte rente à tinta', () {
+      // folha de 1000 x 600; traço preto de 500 x 120 em (300, 100) e uma marca cinza clara longe, em (850..900, 500..550)
+      Uint8List folha() {
+        final im = img.Image(width: 1000, height: 600)..clear(img.ColorRgb8(255, 255, 255));
+        img.fillRect(im, x1: 300, y1: 100, x2: 799, y2: 219, color: img.ColorRgb8(0, 0, 0));
+        return img.encodePng(img.fillRect(im, x1: 850, y1: 500, x2: 899, y2: 549, color: img.ColorRgb8(200, 200, 200)));
+      }
+
+      /// Onde cai na camiseta o ponto (x, y) da folha original, em cm.
+      (double, double) cm(LogoMockup l, double x, double y) => (
+            l.xCm + (x / 1000 - l.recorte.x) / l.recorte.largura * l.larguraCm,
+            l.yCm + (y / 600 - l.recorte.y) / l.recorte.altura * l.alturaCm,
+          );
+      void mesmoLugar(LogoMockup a, LogoMockup b) {
+        for (final (x, y) in [(300.0, 100.0), (800.0, 220.0)]) {
+          final (ax, ay) = cm(a, x, y);
+          final (bx, by) = cm(b, x, y);
+          expect(bx, closeTo(ax, .06));
+          expect(by, closeTo(ay, .06));
+        }
+      }
+
+      test('atalho vale para a tinta e retratar não tira o desenho do lugar', () async {
+        final s = await socio();
+        var l = await s.enviarLogo('m1', Face.frente, folha(), 'f.png');
+        expect(l.larguraCm, 25);
+        expect(l.pxLargura, closeTo(601, 3)); // do traço até a marca
+        l = prenderNaArea(l
+          ..larguraCm = 12
+          ..xCm = 20 // a folha inteira (20 x 12 cm) também cabe aqui
+          ..yCm = 20);
+        final antes = l.toJson().toString();
+        final sem = await s.tratarLogo('m1', l.copy()..tolerancia = 25); // a marca some: recorte menor
+        expect(sem.pxLargura, closeTo(501, 3));
+        expect(sem.larguraCm, closeTo(10, .1));
+        expect(sem.dpi, closeTo(l.dpi, 1)); // mesma escala, mesmo DPI
+        mesmoLugar(l, sem);
+        final tudo = await s.tratarLogo('m1', sem.copy()..fundoRemovido = false);
+        expect((tudo.recorte, tudo.pxLargura), (kImagemInteira, 1000));
+        mesmoLugar(l, tudo);
+        final volta = await s.tratarLogo('m1', tudo.copy()
+          ..fundoRemovido = true
+          ..tolerancia = 12);
+        mesmoLugar(l, volta);
+        expect(volta.larguraCm, closeTo(12, .01));
+        expect(l.toJson().toString(), antes);
+        expect(LogoMockup.fromJson(jsonDecode(jsonEncode(sem.toJson())) as Map<String, dynamic>).recorte, sem.recorte);
+
+        // a pessoa moveu enquanto tratava: vale a posição nova
+        final movido = l.copy()..xCm = 24;
+        mesmoLugar(movido, movido.copy()..usarTratamento(sem));
+
+        // toque em fração da folha original, mesmo com o PNG recortado; prévia inteira
+        final toque = await s.tratarLogo('m1', l.copy()..toques.add((x: .875, y: .875)));
+        expect(toque.pxLargura, closeTo(501, 3));
+        mesmoLugar(l, toque);
+        final p = img.decodePng((await s.previaLogo(toque)).png)!;
+        expect((p.width, p.height, p.getPixel(875, 525).a, p.getPixel(500, 150).a), (1000, 600, 0, 255));
+        await fim(s);
+      });
+
+      test('todo apagado não quebra e volta ao mesmo lugar', () async {
+        final s = await socio();
+        final msgs = <String>[];
+        s.onToast = msgs.add;
+        final l = await s.enviarLogo('m1', Face.frente, folha(), 'f.png');
+        final nada = await s.tratarLogo('m1', l.copy()..toques.addAll([(x: .5, y: .25), (x: .875, y: .875)]));
+        expect((nada.larguraCm, nada.pxLargura, msgs.last.contains('todo apagado')), (l.larguraCm, l.pxLargura, true));
+        expect(img.decodePng((await s.repo.baixarArquivo(nada.tratadoPath!))!)!.every((p) => p.a == 0), isTrue);
+        mesmoLugar(l, await s.tratarLogo('m1', nada.copy()..toques.clear()));
+
+        final branco = await s.enviarLogo('m2', Face.frente, img.encodePng(img.Image(width: 80, height: 40)..clear(img.ColorRgb8(255, 255, 255))), 'b.png');
+        expect((branco.pxLargura, branco.pxAltura, branco.larguraCm, branco.alturaCm), (80, 40, 25, 12.5));
+        await fim(s);
+      });
+
+      test('na beira da área o logo inteiro encolhe para caber', () {
+        final l = aplicarAtalho(logo(500, 120), kAtalhos[1])..recorte = (x: .3, y: .2, largura: .5, altura: .2);
+        l.usarTratamento(logo(1000, 600));
+        dentro(l);
+      });
+    });
+
     test('toques valem na prévia e no tratamento, e refazem com a tolerância', () async {
       final s = await socio();
       final l = await s.enviarLogo('m1', Face.frente, arquivo(), 'l.png');
-      num meio(Uint8List b) => img.decodePng(b)!.getPixel(200, 200).a;
+      num meio(Uint8List b) {
+        final im = img.decodePng(b)!;
+        return im.getPixel(im.width ~/ 2, im.height ~/ 2).a;
+      }
+
       expect(meio((await s.previaLogo(l)).png), 255);
       l.toques.add((x: .5, y: .5));
       expect(meio((await s.previaLogo(l)).png), 0);
@@ -228,13 +319,13 @@ void main() {
       s.putFinParams(FinParams({'filmeRm': 99.0, 'custoPecaPadrao': 60.0}));
       expect(s.orcamentoDe(s.mockup('m1')!).precoSugeridoUnit, greaterThan(sugerido));
       final o = s.orcamentoDe(s.mockup('m1')!);
-      expect(s.aprovarOrcamento('m1'), isTrue);
+      expect(await s.aprovarOrcamento('m1'), isTrue);
       expect((s.ped('m1')!.status, s.finVendas.single.id, s.finVendas.single.precoUnit), ('novo', 'm1', sugerido));
       final linha = linhasPedidos(f()).single;
       expect((linha.receita, linha.r!.custoTotal, linha.r!.lucro), (o.total, o.custoTotal, o.lucro));
       // segundo clique: não duplica nem troca o que foi ajustado na venda
       s.put(Col.finVendas, s.finVendas.single..desconto = 5);
-      expect(s.aprovarOrcamento('m1'), isFalse);
+      expect(await s.aprovarOrcamento('m1'), isFalse);
       expect((s.finVendas.length, s.finVendas.single.desconto), (1, 5));
       s.programar();
       expect(s.ops.where((x) => x.pedidoId == 'm1'), isNotEmpty);
@@ -252,14 +343,36 @@ void main() {
       expect(s.ped('m1')!.status, 'orcamento');
       s.recusarOrcamento('m1');
       expect((s.ped('m1')!.status, s.orcamentoRecusado(s.ped('m1')!), s.finVendas.length), ('cancelado', true, 0));
-      expect(s.aprovarOrcamento('m1'), isFalse);
+      expect(await s.aprovarOrcamento('m1'), isFalse);
       s.reabrirOrcamento('m1');
       expect(s.ped('m1')!.status, 'orcamento');
-      expect(s.aprovarOrcamento('m1'), isTrue);
+      expect(await s.aprovarOrcamento('m1'), isTrue);
       s.cancelarPedido('m1');
       expect(s.orcamentoRecusado(s.ped('m1')!), isFalse);
       s.reabrirOrcamento('m1');
       expect(s.ped('m1')!.status, 'cancelado');
+      await fim(s);
+    });
+
+    test('aprovar com falha no banco não aprova; a nova tentativa usa o preço de agora', () async {
+      SharedPreferences.setMockInitialValues({});
+      final repo = _RepoFalho(await SharedPreferences.getInstance());
+      await repo.entrar(email: '', senha: '', papelDemo: Papel.socio);
+      final s = AppState(repo);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      final m = Mockup(id: 'm1', grade: {'M': 10});
+      await s.salvarOrcamento(m, cliente: 'Ana', precoUnit: 40);
+      repo.naoSalva = Col.finVendas;
+      expect(await s.aprovarOrcamento('m1'), isFalse);
+      expect((s.ped('m1')!.status, s.finVendas.length), ('orcamento', 0));
+      repo.naoSalva = Col.pedidos; // a venda grava, o pedido não
+      expect(await s.aprovarOrcamento('m1'), isFalse);
+      expect(s.ped('m1')!.status, 'orcamento');
+      repo.naoSalva = null;
+      await s.salvarOrcamento(m, cliente: 'Ana', precoUnit: 55);
+      // toque duplo: só um aprova
+      expect(await Future.wait([s.aprovarOrcamento('m1'), s.aprovarOrcamento('m1')]), [true, false]);
+      expect((s.ped('m1')!.status, s.finVendas.single.precoUnit), ('novo', 55.0));
       await fim(s);
     });
 
@@ -304,12 +417,127 @@ void main() {
       await fim(s);
     });
 
+    test('mockups não leram: orçamento continua reconhecido e não escapa do Aprovar', () async {
+      SharedPreferences.setMockInitialValues({'pcp-dtf:papel': 'socio'});
+      final prefs = await SharedPreferences.getInstance(), um = AppState(LocalRepo(prefs));
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      for (final id in ['aberto', 'recusado', 'cancelado']) {
+        await um.salvarOrcamento(Mockup(id: id, grade: {'M': 4}), cliente: 'Ana', precoUnit: 40);
+      }
+      um.recusarOrcamento('recusado');
+      expect(await um.aprovarOrcamento('cancelado'), isTrue);
+      um.cancelarPedido('cancelado');
+      await fim(um);
+
+      final repo = _RepoFalho(prefs)..naoLe.addAll([Col.mockups, Col.finVendas]);
+      final s = AppState(repo), msgs = <String>[];
+      s.onToast = msgs.add;
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect((s.leu(Col.pedidos), s.falhouAoLer(Col.pedidos), s.leu(Col.mockups), s.falhouAoLer(Col.mockups), s.carregado.contains(Col.mockups)), (true, false, false, true, true));
+      expect(s.falhouAoLer('nunca pedida'), isFalse);
+      expect([for (final id in ['aberto', 'recusado', 'cancelado']) s.orcamentoRecusado(s.ped(id)!)], [false, true, false]);
+      expect(await s.aprovarOrcamento('aberto'), isFalse);
+      expect(msgs.last, contains('Não foi possível ler os mockups'));
+      for (final id in ['aberto', 'recusado']) {
+        final p = s.ped(id)!, era = p.status;
+        expect(s.copiaDoPedido(p), isNull);
+        expect(s.salvarPedido(p.copy()), isFalse);
+        expect(s.salvarPedido(p.copy()..status = 'novo'), isFalse);
+        // a cópia feita à mão, como a tela fazia, também não passa
+        expect(s.salvarPedido(Pedido.fromJson({...p.toJson(), 'id': 'copia', 'status': 'novo'})), isFalse);
+        s.put(Col.pedidos, p.copy()..status = 'novo');
+        expect((s.ped(id)!.status, s.ped('copia')), (era, null));
+      }
+      s.reabrirPedido('recusado');
+      s.reabrirPedido('cancelado');
+      s.reabrirPedido('aberto');
+      expect([for (final id in ['aberto', 'recusado', 'cancelado']) s.ped(id)!.status], ['orcamento', 'orcamento', 'novo']);
+      final c = s.copiaDoPedido(s.ped('cancelado')!)!;
+      expect((c.deMockup, c.aprovado, c.status, c.codigo, c.id != 'cancelado'), (false, false, 'novo', 'P-0004', true));
+      expect(s.salvarPedido(c), isTrue);
+      await fim(s);
+    });
+
+    test('formulário aberto antes do Aprovar não desfaz a aprovação', () async {
+      final s = await socio();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      await s.salvarOrcamento(Mockup(id: 'm1', grade: {'M': 4}), cliente: 'Ana', precoUnit: 40);
+      final velho = s.ped('m1')!.copy();
+      expect(await s.aprovarOrcamento('m1'), isTrue);
+      expect(s.salvarPedido(velho), isFalse);
+      expect((s.ped('m1')!.status, s.ped('m1')!.aprovado), ('novo', true));
+      expect(s.salvarPedido(s.ped('m1')!.copy()..obs = 'x'), isTrue); // aprovado: edita normal
+      // gravado antes da marca existir
+      expect(Pedido.fromJson({'id': 'v', 'status': 'orcamento'}).orcamentoPendente, isTrue);
+      expect(Pedido.fromJson({'id': 'v', 'status': 'cancelado'}).orcamentoPendente, isFalse);
+      await fim(s);
+    });
+
+    test('salvou pela metade: Aprovar recusa até salvar de novo', () async {
+      SharedPreferences.setMockInitialValues({'pcp-dtf:papel': 'socio'});
+      final repo = _RepoFalho(await SharedPreferences.getInstance()), s = AppState(repo), msgs = <String>[];
+      s.onToast = msgs.add;
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      Mockup mk() => Mockup(id: 'm1', grade: {'M': 4}, logos: [aplicarAtalho(logo(), kAtalhos[1])]);
+      final mudancas = <void Function(Mockup)>[
+        (m) => m.grade = {'M': 9},
+        (m) => m.grade = {'G': 4}, // mesmas peças, outra grade
+        (m) => m.corId = 'preto',
+        (m) => m.logos = [aplicarAtalho(logo(), kAtalhos[0])],
+        (m) => m.logos = [],
+        (m) => m.clienteTrazPeca = true,
+      ];
+      for (final muda in mudancas) {
+        final base = mk()..corId = 'branco', novo = base.copy();
+        muda(novo);
+        expect(await s.salvarOrcamento(base, cliente: 'Ana', precoUnit: 40), isNotNull);
+        repo.naoSalva = Col.pedidos;
+        expect(await s.salvarOrcamento(novo, cliente: 'Ana', precoUnit: 30), isNull);
+        repo.naoSalva = null;
+        expect((s.mockup('m1')!.precoUnit, pedidoConfere(s.ped('m1')!, s.mockup('m1')!)), (30, false));
+        expect(await s.aprovarOrcamento('m1'), isFalse);
+        expect((s.ped('m1')!.status, s.finVendas.length, msgs.last.contains('toque em Salvar orçamento')), ('orcamento', 0, true));
+      }
+      final ultimo = s.mockup('m1')!.copy();
+      expect(await s.salvarOrcamento(ultimo, cliente: 'Ana', precoUnit: 30), isNotNull);
+      expect(await s.aprovarOrcamento('m1'), isTrue);
+      expect((s.finVendas.single.precoUnit, s.ped('m1')!.clienteTrazPeca), (30, true));
+      await fim(s);
+    });
+
+    test('código do texto é o código salvo, mesmo com pedido novo no meio', () async {
+      SharedPreferences.setMockInitialValues({'pcp-dtf:papel': 'socio'});
+      final repo = _RepoFalho(await SharedPreferences.getInstance()), s = AppState(repo), msgs = <String>[];
+      s.onToast = msgs.add;
+      final m = Mockup(id: 'm1', grade: {'M': 4});
+      expect((s.codigoDoMockup('m1'), msgs.length), (null, 1)); // pedidos ainda não chegaram
+      expect(await s.salvarOrcamento(m, cliente: 'Ana'), isNull);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect((s.codigoDoMockup('m1'), s.codigoDoMockup('m1'), s.proxCodigo()), ('P-0001', 'P-0001', 'P-0002'));
+      s.salvarPedido(Pedido(id: 'x', codigo: s.proxCodigo(), cliente: 'Bia', criadoEm: 1));
+      expect((await s.salvarOrcamento(m, cliente: 'Ana'))!.codigo, 'P-0001');
+      expect((s.codigoDoMockup('m1'), s.proxCodigo()), ('P-0001', 'P-0003'));
+
+      // não salvou e outro aparelho pegou o número: o próximo texto sai com um livre, e é ele que grava
+      final m2 = Mockup(id: 'm2', grade: {'M': 4});
+      expect(s.codigoDoMockup('m2'), 'P-0003');
+      repo.naoSalva = Col.pedidos;
+      expect(await s.salvarOrcamento(m2, cliente: 'Ana'), isNull);
+      repo.naoSalva = null;
+      await repo.salvar(Col.pedidos, 'y', Pedido(id: 'y', codigo: 'P-0003', criadoEm: 1).toJson());
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(s.codigoDoMockup('m2'), 'P-0004');
+      expect((await s.salvarOrcamento(m2, cliente: 'Ana'))!.codigo, 'P-0004');
+      await fim(s);
+    });
+
     test('orçamento não vira venda nem entra na produção pelas ações', () async {
       final s = await socio();
       s.seed();
       s.put(Col.produtos, Produto(id: 'pr', nome: 'Camiseta', precoVenda: 45));
       final p = Pedido(id: 'o1', codigo: 'P-0001', pecas: 10, produtoId: 'pr', status: 'orcamento', aplicacoes: [Aplicacao('Frente', 25, 30)], prazo: '2020-01-01', criadoEm: agoraMs());
-      s.salvarPedido(p);
+      expect(s.salvarPedido(p), isFalse);
+      s.put(Col.pedidos, p);
       expect(s.finVendas, isEmpty);
       s.programar();
       expect(s.ops, isEmpty);
@@ -319,8 +547,8 @@ void main() {
       expect(s.iniciarOp('x'), '');
       s.moverOp('x', null, 0);
       expect((s.ops.single.status, s.ops.single.inicio, s.ped('o1')!.status), ('planejada', op.inicio, 'orcamento'));
-      s.salvarPedido(p.copy()..status = 'novo');
-      expect(s.finVendas.single.precoUnit, 45);
+      expect(s.salvarPedido(p.copy()..status = 'novo'), isFalse);
+      expect((s.finVendas.length, s.ped('o1')!.status), (0, 'orcamento'));
       await fim(s);
     });
   });
@@ -392,7 +620,8 @@ void main() {
           expect((o.pecas, o.metrosFilme, o.minutosImpressao, o.minutosTotal), (l.c.pecas, l.c.metros, l.c.minImp, l.c.minTotal));
           expect((o.total, o.custoTotal, o.lucro), (l.receita, l.r!.custoTotal, l.r!.lucro));
           expect((o.precoSugeridoUnit, o.precoUnit), (r2(l.c.precoUnit), r2(l.c.precoUnit)));
-          expect((o.mercadoMin, o.mercadoMax, o.foraDaFaixa), (mn, mx, o.precoUnit < mn || o.precoUnit > mx));
+          expect((o.mercadoMin, o.mercadoMax, o.temFaixa), (mn, mx, !traz));
+          expect(o.foraDaFaixa, !traz && (o.precoUnit < mn || o.precoUnit > mx));
           expect(l.c.pecaBase, traz ? 0 : n * f.pr.n('custoPecaPadrao'));
           expect(o.metrosFilme, demanda(p, f.e.config).metrosFilme);
         });
@@ -403,6 +632,13 @@ void main() {
       expect(orcar(ctx(), mk(10, preco: 40), precoUnit: 33).precoUnit, 33);
       expect(orcar(ctx(), mk(10, preco: 40), precoUnit: 0).precoUnit, 40);
       expect(orcar(ctx(), mk(10), precoUnit: 0).precoUnit, orcar(ctx(), mk(10)).precoSugeridoUnit);
+    });
+
+    test('cliente traz a peça: sem faixa de mercado, mas avisa abaixo do custo', () {
+      final o = orcar(ctx(), mk(10, traz: true)), barato = orcar(ctx(), mk(10, traz: true), precoUnit: 1);
+      expect(o.precoUnit, lessThan(o.mercadoMin));
+      expect((o.temFaixa, o.foraDaFaixa, o.avisos.join().contains('faixa')), (false, false, false));
+      expect(barato.avisos, [contains('abaixo do custo')]);
     });
 
     test('sem peças ou sem logo não quebra', () {
@@ -422,7 +658,7 @@ void main() {
       expect(av(costas({'PP': 1, 'P': 2, 'M': 9})), contains('Logo das costas (28 cm) pode não caber em PP e P.'));
       expect(av(costas({'P': 0, 'M': 9})), isNot(contains('caber'))); // só tamanhos com peças
       expect(av(costas({'P': 1})), contains('caber em P.'));
-      expect(av(costas({'M': 9}, px: 1000)), contains('com 91 DPI: pode sair borrado. Reduza para até 16,9 cm'));
+      expect(av(costas({'M': 9}, px: 1000)), contains('com 91 DPI: pode sair borrado. Máximo recomendado: 8,4 cm.'));
       expect(av(costas({'M': 9})), isNot(contains('DPI')));
       expect(av(costas({'M': 9}), 5), allOf(contains('abaixo do custo'), contains('abaixo da faixa')));
       expect(av(costas({'M': 9}), 200), allOf(contains('acima da faixa'), isNot(contains('custo'))));
@@ -453,7 +689,11 @@ void main() {
 
 class _RepoFalho extends LocalRepo {
   bool falha = false;
+  String? naoSalva; // só esta coleção
+  final naoLe = <String>{};
   _RepoFalho(super.prefs);
   @override
-  Future<void> salvar(String col, String id, Map<String, dynamic> doc) => falha ? Future.error('sem internet') : super.salvar(col, id, doc);
+  Stream<Map<String, Map<String, dynamic>>> ouvir(String col) => naoLe.contains(col) ? Stream.error('sem internet') : super.ouvir(col);
+  @override
+  Future<void> salvar(String col, String id, Map<String, dynamic> doc) => falha || col == naoSalva ? Future.error('sem internet') : super.salvar(col, id, doc);
 }

@@ -81,10 +81,15 @@ double larguraMaximaCm(int pxLargura, {double dpi = 300}) => pxLargura / dpi * 2
 /// Ponto tocado para apagar, em fração da imagem (0 a 1): x da esquerda, y do topo.
 typedef ToqueLogo = ({double x, double y});
 
+/// Pedaço da imagem original que virou o PNG tratado (rente à tinta), em fração de 0 a 1.
+typedef RecorteLogo = ({double x, double y, double largura, double altura});
+const RecorteLogo kImagemInteira = (x: 0, y: 0, largura: 1, altura: 1);
+
 class LogoMockup {
   Face face;
   String? origemPath, tratadoPath; // arquivo enviado e PNG tratado (Repo.baixarArquivo)
-  int pxLargura, pxAltura;
+  int pxLargura, pxAltura; // do PNG tratado, já recortado rente à tinta
+  RecorteLogo recorte;
   bool fundoRemovido; // false = chave "Manter fundo"
   double tolerancia; // 0 a 40 (%)
   int limpezaBordaPx; // 0 a 3 (0 = desligada)
@@ -97,6 +102,7 @@ class LogoMockup {
     this.tratadoPath,
     this.pxLargura = 0,
     this.pxAltura = 0,
+    this.recorte = kImagemInteira,
     this.fundoRemovido = true,
     this.tolerancia = 12,
     this.limpezaBordaPx = 1,
@@ -109,6 +115,9 @@ class LogoMockup {
   }) : toques = toques ?? [];
   double get dpi => dpiDe(pxLargura, larguraCm);
 
+  /// Largura em que ainda imprime com 300 DPI, arredondada para baixo no milímetro (selo e avisos usam esta).
+  double get maximoRecomendadoCm => (larguraMaximaCm(pxLargura) * 10).floor() / 10;
+
   /// Altura ÷ largura do arquivo (ou do tamanho atual, sem os pixels).
   double get proporcao => pxLargura > 0 && pxAltura > 0 ? pxAltura / pxLargura : larguraCm > 0 && alturaCm > 0 ? alturaCm / larguraCm : 1;
 
@@ -118,6 +127,7 @@ class LogoMockup {
         tratadoPath: toSn(j['tratadoPath']),
         pxLargura: toI(j['pxLargura']),
         pxAltura: toI(j['pxAltura']),
+        recorte: _recorteDe(j['recorte']),
         fundoRemovido: toB(j['fundoRemovido'], true),
         tolerancia: toD(j['tolerancia'], 12).clamp(0, 40).toDouble(),
         limpezaBordaPx: toI(j['limpezaBordaPx'], 1).clamp(0, 3),
@@ -134,6 +144,7 @@ class LogoMockup {
         'tratadoPath': tratadoPath,
         'pxLargura': pxLargura,
         'pxAltura': pxAltura,
+        'recorte': {'x': recorte.x, 'y': recorte.y, 'largura': recorte.largura, 'altura': recorte.altura},
         'fundoRemovido': fundoRemovido,
         'tolerancia': tolerancia,
         'limpezaBordaPx': limpezaBordaPx,
@@ -145,6 +156,34 @@ class LogoMockup {
         'alturaCm': alturaCm,
       };
   LogoMockup copy() => LogoMockup.fromJson(toJson());
+
+  /// Traz do logo tratado o arquivo, os pixels e o recorte. O tamanho e a posição mudam só o necessário para a tinta
+  /// ficar no mesmo lugar e na mesma escala na camiseta (ou menor, se não couber na área).
+  void usarTratamento(LogoMockup t) {
+    final a = recorte, b = t.recorte;
+    tratadoPath = t.tratadoPath;
+    pxLargura = t.pxLargura;
+    pxAltura = t.pxAltura;
+    bordaClara = t.bordaClara;
+    recorte = b;
+    if (a == b || larguraCm <= 0 || alturaCm <= 0) return;
+    final ex = larguraCm / a.largura, ey = alturaCm / a.altura; // cm da imagem original inteira
+    xCm += (b.x - a.x) * ex;
+    yCm += (b.y - a.y) * ey;
+    larguraCm = b.largura * ex;
+    alturaCm = b.altura * ey;
+    final p = prenderNaArea(this);
+    xCm = p.xCm;
+    yCm = p.yCm;
+    larguraCm = p.larguraCm;
+    alturaCm = p.alturaCm;
+  }
+}
+
+RecorteLogo _recorteDe(dynamic v) {
+  if (v is! Map) return kImagemInteira; // salvo antes do recorte: o PNG tem a imagem toda
+  final r = (x: toD(v['x']), y: toD(v['y']), largura: toD(v['largura']), altura: toD(v['altura']));
+  return r.largura > 0 && r.altura > 0 ? r : kImagemInteira;
 }
 
 /// Tamanho com a proporção do arquivo, reduzido se não couber na área.
@@ -227,6 +266,7 @@ class Mockup implements Doc {
 class Orcamento {
   final int pecas;
   final double metrosFilme, minutosImpressao, minutosTotal, custoTotal, precoSugeridoUnit, precoUnit, total, mercadoMin, mercadoMax, lucro;
+  final bool temFaixa; // false = cliente traz a peça: a faixa de mercado é da camiseta completa e não vale
   final bool foraDaFaixa;
   final List<String> avisos;
   const Orcamento({
@@ -241,6 +281,7 @@ class Orcamento {
     required this.mercadoMin,
     required this.mercadoMax,
     required this.lucro,
+    required this.temFaixa,
     required this.foraDaFaixa,
     this.avisos = const [],
   });
@@ -259,10 +300,17 @@ Pedido pedidoDoMockup(Mockup m,
       aplicacoes: [for (final l in m.logos) Aplicacao(kNomeFace[l.face]!, r1(l.larguraCm), r1(l.alturaCm))],
       prazo: prazo,
       status: 'orcamento',
+      deMockup: true,
       clienteTrazPeca: m.clienteTrazPeca,
       obs: obs,
       criadoEm: criadoEm,
     );
+
+/// O pedido ainda descreve este mockup (cor, grade, peças, estampas e quem traz a peça)?
+bool pedidoConfere(Pedido p, Mockup m) {
+  String ficha(Pedido x) => [x.pecas, x.descricao, x.clienteTrazPeca, for (final a in x.aplicacoes) '${a.local} ${a.larguraCm} ${a.alturaCm}'].join('|');
+  return ficha(p) == ficha(pedidoDoMockup(m, codigo: '', criadoEm: 0));
+}
 
 /// Orçamento com as mesmas contas da aba Financeiro: é o que linhasPedidos() mostra depois de aprovar.
 /// Preço: [precoUnit], senão o do mockup, senão o sugerido (0 conta como "sem preço").
@@ -271,12 +319,12 @@ Orcamento orcar(FinCtx f, Mockup m, {double? precoUnit}) {
   final (mn, mx) = faixaMercado(f.pr, n);
   if (n <= 0) {
     return Orcamento(pecas: 0, metrosFilme: 0, minutosImpressao: 0, minutosTotal: 0, custoTotal: 0, precoSugeridoUnit: 0, precoUnit: max(0, precoUnit ?? m.precoUnit), total: 0,
-        mercadoMin: mn, mercadoMax: mx, lucro: 0, foraDaFaixa: false, avisos: ['Escolha a quantidade de peças.', ..._avisosLogo(m)]);
+        mercadoMin: mn, mercadoMax: mx, lucro: 0, temFaixa: !m.clienteTrazPeca, foraDaFaixa: false, avisos: ['Escolha a quantidade de peças.', ..._avisosLogo(m)]);
   }
   final c = calcular(f, p), sugerido = r2(c.precoUnit);
   final preco = (precoUnit ?? 0) > 0 ? precoUnit! : m.precoUnit > 0 ? m.precoUnit : sugerido;
   final total = preco * n, r = comPreco(c, total, f.pr, cartaoDe(null)); // venda nova: conta a taxa do cartão, como no Financeiro
-  final fora = preco < mn || preco > mx;
+  final fora = !m.clienteTrazPeca && (preco < mn || preco > mx);
   return Orcamento(
     pecas: n,
     metrosFilme: c.metros,
@@ -289,6 +337,7 @@ Orcamento orcar(FinCtx f, Mockup m, {double? precoUnit}) {
     mercadoMin: mn,
     mercadoMax: mx,
     lucro: r.lucro,
+    temFaixa: !m.clienteTrazPeca,
     foraDaFaixa: fora,
     avisos: [
       if (preco <= 0) 'Defina o preço por peça.',
@@ -307,7 +356,7 @@ List<String> _avisosLogo(Mockup m) {
     final apertado = [for (final t in kTamanhos) if ((m.grade[t] ?? 0) > 0 && l.larguraCm > kLarguraMaxLogoCm[t]! + 1e-6) t];
     if (apertado.isNotEmpty) out.add('Logo $onde (${nf(l.larguraCm, 1)} cm) pode não caber em ${_lista(apertado)}.');
     if (l.pxLargura > 0 && l.larguraCm > 0 && nivelDpi(l.dpi) == NivelDpi.baixo) {
-      out.add('Logo $onde com ${l.dpi.round()} DPI: pode sair borrado. Reduza para até ${nf((larguraMaximaCm(l.pxLargura, dpi: 150) * 10).floor() / 10, 1)} cm ou peça um arquivo maior.');
+      out.add('Logo $onde com ${l.dpi.round()} DPI: pode sair borrado. Máximo recomendado: ${nf(l.maximoRecomendadoCm, 1)} cm. Reduza ou peça um arquivo maior.');
     }
   }
   return out;

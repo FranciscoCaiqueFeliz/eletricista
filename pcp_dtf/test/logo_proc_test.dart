@@ -24,8 +24,8 @@ void main() {
 
   double dist(int x, int y) => sqrt(pow(x - c, 2) + pow(y - c, 2));
   int a(img.Image im, int x, int y) => im.getPixel(x, y).a.toInt();
-  LogoTratado tratar(Uint8List b, {List<({double x, double y})> toques = const [], bool fundo = true, double tol = 12, int borda = 1, int? maxPx}) =>
-      tratarBytes((bytes: b, fundoRemovido: fundo, tolerancia: tol, limpezaBordaPx: borda, toques: toques, maxPx: maxPx))!;
+  LogoTratado tratar(Uint8List b, {List<({double x, double y})> toques = const [], bool fundo = true, double tol = 12, int borda = 1, int? maxPx, bool recortar = false}) =>
+      tratarBytes((bytes: b, fundoRemovido: fundo, tolerancia: tol, limpezaBordaPx: borda, toques: toques, maxPx: maxPx, recortar: recortar))!;
 
   for (final (nome, r, g, b) in [('preto', 10, 10, 10), ('vermelho', 200, 20, 40), ('azul', 20, 60, 170), ('amarelo', 250, 200, 10)]) {
     test('JPG de WhatsApp ($nome) perde o fundo sem halo sobre preto e mantém o branco interno', () {
@@ -177,6 +177,27 @@ void main() {
       expect(temBordaClara(removerFundo(disco(img.ColorRgb8(200, 20, 40)))), isFalse);
       expect(temBordaClara(disco(img.ColorRgb8(0, 0, 0))), isFalse); // sem transparência
     });
+  });
+
+  test('área da tinta: ignora chuvisco e transparência residual, não corta traço fino', () {
+    final im = img.Image(width: 100, height: 60, numChannels: 4);
+    expect(areaDaTinta(im), isNull);
+    im.getPixel(2, 2).setRgba(0, 0, 0, 255); // ponto solto
+    expect(areaDaTinta(im), (x: 1, y: 1, largura: 3, altura: 3)); // só ele: é o que tem
+    img.fillRect(im, x1: 0, y1: 50, x2: 99, y2: 59, color: img.ColorRgba8(0, 0, 0, 20)); // quase transparente
+    img.fillRect(im, x1: 30, y1: 20, x2: 59, y2: 20, color: img.ColorRgba8(0, 0, 0, 255), alphaBlend: false); // traço de 1 px
+    img.fillRect(im, x1: 40, y1: 20, x2: 49, y2: 39, color: img.ColorRgba8(0, 0, 0, 255), alphaBlend: false);
+    final r = areaDaTinta(im)!;
+    expect((r.x <= 30, r.x + r.largura >= 60, r.y, r.y + r.altura), (true, true, 19, 41));
+
+    // PNG que já vem com margem transparente: recorta sem mudar a tinta; com "manter fundo" não recorta
+    final png = img.Image(width: 200, height: 100, numChannels: 4);
+    img.fillRect(png, x1: 50, y1: 30, x2: 149, y2: 69, color: img.ColorRgba8(255, 255, 255, 255));
+    final arq = img.encodePng(png), t = tratar(arq, borda: 0, recortar: true), s = img.decodePng(t.png)!;
+    expect((t.largura, t.altura, t.recorte), (102, 42, (x: 49 / 200, y: 29 / 100, largura: 102 / 200, altura: 42 / 100)));
+    expect((s.width, a(s, 1, 1), a(s, 0, 0)), (102, 255, 0));
+    final m = tratar(arq, fundo: false, recortar: true);
+    expect((m.png, m.recorte), (arq, (x: 0.0, y: 0.0, largura: 1.0, altura: 1.0)));
   });
 
   test('formatos: cinza, cinza com alfa, paleta e 16 bits', () {
