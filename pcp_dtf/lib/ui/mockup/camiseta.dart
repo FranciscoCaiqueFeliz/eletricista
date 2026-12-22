@@ -242,10 +242,77 @@ class _Peca {
 }
 
 // ---------------------------------------------------------------- modelagem
+/// Modelagem de uma manga M, em cm: topo ~23, boca ~17, da axila à boca ~10.
+/// Os cantos são os pontos de encontro das costuras; o contorno os arredonda.
+class _FormaManga {
+  final Offset ombro, axila, fora, dentro; // fora/dentro = cantos da boca
+  final Offset c1, c2; // controles da curva do topo
+  const _FormaManga(this.ombro, this.axila, this.fora, this.dentro, this.c1, this.c2);
+
+  static const esquerda = _FormaManga(Offset(4.5, 5.7), Offset(.9, 25.4), Offset(-12.9, 20.9), Offset(-2.5, 34.5), Offset(.2, 7.3), Offset(-5.6, 12.7));
+  static const direita = _FormaManga(Offset(47.7, 5.6), Offset(51.2, 25.1), Offset(64.9, 21.6), Offset(54.1, 34.9), Offset(52.1, 7.2), Offset(57.7, 13.2));
+
+  static const _canto = 1.1; // raio de arredondamento da boca
+
+  static Offset _dir(Offset de, Offset para) => (para - de) / (para - de).distance;
+  double get boca => (dentro - fora).distance;
+  Offset get _naBoca => _dir(fora, dentro);
+  Offset get _noTopo => _dir(fora, c2);
+  Offset get _embaixo => _dir(dentro, axila);
+
+  /// Para fora da manga, no sentido do braço.
+  Offset get _saida {
+    final n = Offset(-_naBoca.dy, _naBoca.dx);
+    final braco = (fora + dentro - ombro - axila);
+    return n.dx * braco.dx + n.dy * braco.dy > 0 ? n : -n;
+  }
+
+  /// Peça completa; [xInterno] é até onde ela entra por baixo do corpo.
+  Path contorno(double xInterno) {
+    final t = fora + _noTopo * _canto, f = fora + _naBoca * _canto;
+    final d = dentro - _naBoca * _canto, e = dentro + _embaixo * _canto;
+    final meio = (fora + dentro) / 2 + _saida * .7;
+    return Path()
+      ..moveTo(xInterno, 6)
+      ..lineTo(ombro.dx, ombro.dy)
+      ..cubicTo(c1.dx, c1.dy, c2.dx, c2.dy, t.dx, t.dy)
+      ..quadraticBezierTo(fora.dx, fora.dy, f.dx, f.dy)
+      ..quadraticBezierTo(meio.dx, meio.dy, d.dx, d.dy)
+      ..quadraticBezierTo(dentro.dx, dentro.dy, e.dx, e.dy)
+      ..lineTo(axila.dx, axila.dy)
+      ..lineTo(xInterno, 22)
+      ..close();
+  }
+
+  /// Meia-lua do avesso: a parte de trás da boca passa um pouco da parte da frente.
+  Path interior() {
+    final f = fora + _naBoca * (_canto * .8), d = dentro - _naBoca * (_canto * .8);
+    final a = f + _naBoca * 3.5 + _saida * 1.5, b = d - _naBoca * 3.5 + _saida * 1.5;
+    return Path()
+      ..moveTo(f.dx, f.dy)
+      ..cubicTo(a.dx, a.dy, b.dx, b.dy, d.dx, d.dy)
+      ..lineTo((d - _saida).dx, (d - _saida).dy)
+      ..lineTo((f - _saida).dx, (f - _saida).dy)
+      ..close();
+  }
+
+  /// Linha paralela à boca, [d] cm para dentro da manga.
+  Path linhaDaBarra(double d) {
+    final a = fora + _noTopo * d, b = dentro + _embaixo * d;
+    final m = (a + b) / 2 + _saida * .7;
+    return Path()
+      ..moveTo(a.dx, a.dy)
+      ..quadraticBezierTo(m.dx, m.dy, b.dx, b.dy);
+  }
+}
+
 /// Tudo que não depende da cor nem do tamanho na tela. Calculado uma vez por face.
 class _Modelo {
   final _Peca corpo, mangaE, mangaD;
   final Path silhueta;
+
+  /// Avesso das mangas, que aparece pela boca.
+  final Path bocas;
 
   /// Gola: faixa de ribana, abertura (só na frente) e linhas.
   final Path ribana, golaFora, golaDentro, canelado;
@@ -257,6 +324,7 @@ class _Modelo {
     required this.mangaE,
     required this.mangaD,
     required this.silhueta,
+    required this.bocas,
     required this.ribana,
     required this.golaFora,
     required this.golaDentro,
@@ -321,22 +389,7 @@ class _Modelo {
     corpoP.close();
 
     // --- mangas (entram 2 cm por baixo do corpo; a cava do corpo fecha por cima)
-    final mangaEP = Path()
-      ..moveTo(9, 6)
-      ..lineTo(4.5, 5.7)
-      ..cubicTo(.4, 7.4, -4.4, 12.4, -11.6, 23.6)
-      ..quadraticBezierTo(-8.0, 28.9, -1.9, 32.0)
-      ..quadraticBezierTo(-.2, 28.6, .9, 25.4)
-      ..lineTo(9, 22)
-      ..close();
-    final mangaDP = Path()
-      ..moveTo(43, 6)
-      ..lineTo(47.7, 5.6)
-      ..cubicTo(51.9, 7.3, 57.2, 12.9, 63.9, 23.0)
-      ..quadraticBezierTo(60.5, 28.5, 54.3, 31.8)
-      ..quadraticBezierTo(52.4, 28.4, 51.2, 25.1)
-      ..lineTo(43, 22)
-      ..close();
+    final mangaEP = _FormaManga.esquerda.contorno(9), mangaDP = _FormaManga.direita.contorno(43);
 
     final lado = frente ? 0 : 100;
     double volCorpo(double x, double y) {
@@ -364,10 +417,10 @@ class _Modelo {
       return lateral + cava + barra;
     }
 
-    double Function(double, double) volManga(Offset s, Offset a, Offset fo, Offset fi) {
-      final m0 = (s + a) / 2, m1 = (fo + fi) / 2;
+    double Function(double, double) volManga(_FormaManga m) {
+      final m0 = (m.ombro + m.axila) / 2, m1 = (m.fora + m.dentro) / 2;
       final e = (m1 - m0) / (m1 - m0).distance, comp = (m1 - m0).distance;
-      final w0 = (s - a).distance / 2, w1 = (fo - fi).distance / 2;
+      final w0 = (m.ombro - m.axila).distance / 2, w1 = m.boca / 2;
       return (x, y) {
         final dx = x - m0.dx, dy = y - m0.dy;
         final t = (dx * e.dx + dy * e.dy) / comp;
@@ -377,25 +430,24 @@ class _Modelo {
       };
     }
 
-    double Function(double, double) oclManga(Offset axila, Offset s) => (x, y) {
-          final d = (Offset(x, y) - axila).distance;
-          return .34 * math.exp(-d * d / 34) + .05;
+    double Function(double, double) oclManga(_FormaManga m) => (x, y) {
+          final d = (Offset(x, y) - m.axila).distance;
+          return .34 * math.exp(-d * d / 48) + .05;
         };
 
     final corpo = _Peca.calcular(contorno: corpoP, volume: volCorpo, dobras: frente ? _dobrasFrente : _dobrasCostas, oclusao: oclCorpo, semente: frente ? 3 : 11);
-    const sE = Offset(4.5, 5.7), aE = Offset(.9, 25.4), sD = Offset(47.7, 5.6), aD = Offset(51.2, 25.1);
     final mE = _Peca.calcular(
       contorno: mangaEP,
-      volume: volManga(sE, aE, const Offset(-11.6, 23.6), const Offset(-1.9, 32)),
+      volume: volManga(_FormaManga.esquerda),
       dobras: _dobrasMangaE,
-      oclusao: oclManga(aE, sE),
+      oclusao: oclManga(_FormaManga.esquerda),
       semente: frente ? 5 : 21,
     );
     final mD = _Peca.calcular(
       contorno: mangaDP,
-      volume: volManga(sD, aD, const Offset(63.9, 23), const Offset(54.3, 31.8)),
+      volume: volManga(_FormaManga.direita),
       dobras: _dobrasMangaD,
-      oclusao: oclManga(aD, sD),
+      oclusao: oclManga(_FormaManga.direita),
       semente: frente ? 8 : 25,
     );
 
@@ -418,6 +470,10 @@ class _Modelo {
         ..moveTo(18.2, 1.8)
         ..quadraticBezierTo(26, 4.5, 33.9, 1.8);
     }
+
+    final bocas = Path()
+      ..addPath(_FormaManga.esquerda.interior(), Offset.zero)
+      ..addPath(_FormaManga.direita.interior(), Offset.zero);
 
     // --- costuras
     final omb = Path();
@@ -445,14 +501,9 @@ class _Modelo {
         ..cubicTo(37, 73.0 - d, 43, 71.7 - d, 51.4, 70.8 - d));
     }
     // barra das mangas
-    for (final d in [1.9, 2.5]) {
-      final o = Offset(d * .68, -d * .74);
-      ponto(Path()
-        ..moveTo(-11.6 + o.dx, 23.6 + o.dy)
-        ..quadraticBezierTo(-8.0 + o.dx, 28.9 + o.dy, -1.9 + o.dx * .5, 32.0 - d));
-      ponto(Path()
-        ..moveTo(63.9 - o.dx, 23.0 + o.dy)
-        ..quadraticBezierTo(60.5 - o.dx, 28.5 + o.dy, 54.3 - o.dx * .5, 31.8 - d));
+    for (final m in const [_FormaManga.esquerda, _FormaManga.direita]) {
+      ponto(m.linhaDaBarra(1.9));
+      ponto(m.linhaDaBarra(2.5));
     }
     // pesponto da gola, 0,5 cm abaixo da ribana
     ponto(frente
@@ -474,6 +525,7 @@ class _Modelo {
 
     var sil = Path.combine(PathOperation.union, corpoP, mangaEP);
     sil = Path.combine(PathOperation.union, sil, mangaDP);
+    sil = Path.combine(PathOperation.union, sil, bocas);
     sil = Path.combine(PathOperation.union, sil, faixa);
     if (abertura != null) sil = Path.combine(PathOperation.union, sil, abertura);
     // fecha as frestas entre a ribana e o corpo, senão o contorno passaria por dentro da gola
@@ -485,6 +537,7 @@ class _Modelo {
       mangaE: mE,
       mangaD: mD,
       silhueta: sil,
+      bocas: bocas,
       ribana: faixa,
       golaFora: fora,
       golaDentro: dentro,
@@ -524,16 +577,16 @@ class _Modelo {
     _Dobra(Offset(41, 40), Offset(34.5, 58), Offset(37.5, 75), 1.6, 3.6, .46, afina: false),
   ];
   static const _dobrasMangaE = [
-    _Dobra(Offset(1.4, 23.5), Offset(-3.0, 20.5), Offset(-4.5, 12), .8, 2.2, .40),
-    _Dobra(Offset(.4, 26), Offset(-5, 23.5), Offset(-9.5, 17), .8, 2.2, .44),
-    _Dobra(Offset(-.4, 28.8), Offset(-5, 27.4), Offset(-10.5, 22), .7, 1.6, .24),
-    _Dobra(Offset(5, 7), Offset(.5, 12), Offset(-5, 25), 2.4, 1.2, .30),
+    _Dobra(Offset(1.4, 23.5), Offset(-3.6, 21), Offset(-5.6, 12.5), .9, 2.5, .40),
+    _Dobra(Offset(.4, 26.5), Offset(-5.6, 25.4), Offset(-10.6, 18.5), .9, 2.5, .42),
+    _Dobra(Offset(-.6, 30), Offset(-5.4, 29.6), Offset(-10.5, 24.5), .8, 2.0, .24),
+    _Dobra(Offset(5, 7), Offset(.5, 13), Offset(-5.5, 28), 2.8, 1.4, .30),
   ];
   static const _dobrasMangaD = [
-    _Dobra(Offset(50.8, 23), Offset(55, 19.5), Offset(55.5, 11.5), 2.4, 1.0, .34),
-    _Dobra(Offset(51.8, 26), Offset(57, 24.4), Offset(62, 18.5), 2.4, 1.0, .28),
-    _Dobra(Offset(52.8, 29), Offset(57, 28), Offset(62.5, 23), 1.6, .7, .26),
-    _Dobra(Offset(47.6, 7), Offset(52.5, 13), Offset(56, 26), 1.2, 2.4, .28),
+    _Dobra(Offset(50.8, 23), Offset(55.4, 20.5), Offset(56.6, 12), 2.6, 1.0, .36),
+    _Dobra(Offset(51.8, 26.6), Offset(57.6, 26), Offset(63, 20), 2.6, 1.0, .32),
+    _Dobra(Offset(52.8, 30.6), Offset(57.6, 30.6), Offset(62.8, 26), 2.0, .8, .24),
+    _Dobra(Offset(47.6, 7), Offset(53, 14), Offset(57.5, 29), 1.4, 2.8, .28),
   ];
 
   static Path _faixa(Path fora, Path dentro) {
@@ -647,6 +700,9 @@ class CamisetaPainter extends CustomPainter {
     );
 
     if (m.abertura != null) _interior(canvas, m, f, base);
+    // avesso das mangas: a mesma malha, na sombra
+    canvas.drawPath(m.bocas, Paint()..color = base);
+    canvas.drawPath(m.bocas, Paint()..color = Colors.black.withValues(alpha: .62 * f.sombra));
     _peca(canvas, m.mangaE, f, base);
     _peca(canvas, m.mangaD, f, base);
     // o corpo cobre a manga na cava e encosta nela uma sombra curta
