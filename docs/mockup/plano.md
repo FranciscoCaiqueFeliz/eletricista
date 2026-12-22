@@ -59,3 +59,4 @@ Pontos do código atual que o brief não cita e que precisam ser tratados:
 
 - **Tocar para apagar (aprovado pelo Francisco, fase 3):** na etapa LOGO, tocar numa parte de fundo cercada pelo desenho (que o balde de tinta da borda não alcança) apaga só aquele pedaço, com a mesma tolerância. Tem desfazer. Os pontos tocados ficam guardados no `LogoMockup`, em fração da imagem, para que mudar a tolerância refaça o tratamento sem perder os toques. O arquivo original continua intacto.
 - **Aviso de "tratando":** na web o `compute()` roda na mesma linha da tela; mostrar o aviso antes de começar a tratar imagens grandes.
+- **Largura máxima de estampa por tamanho:** ainda não definida pela estamparia (pendência registrada em `PENDENCIAS.md` do repositório DTF). Ficam os valores aproximados de `kLarguraMaxLogoCm`, só como aviso.
