@@ -23,6 +23,7 @@ class Col {
   static const itensEstoque = 'itens_estoque';
   static const movimentos = 'movimentos';
   static const marcos = 'marcos';
+  static const tiras = 'tiras'; // montagem do filme
   // só sócios
   static const clientes = 'clientes';
   static const datasComerciais = 'datas_comerciais';
@@ -33,7 +34,7 @@ class Col {
   static const produtos = 'produtos';
   static const mockups = 'mockups';
 
-  static const todas = [config, operadores, maquinas, etapas, pedidos, ops, itensEstoque, movimentos, marcos];
+  static const todas = [config, operadores, maquinas, etapas, pedidos, ops, itensEstoque, movimentos, marcos, tiras];
   static const restritas = [produtos, clientes, datasComerciais, finDespesas, finVendas, finCustos, finConfig, mockups];
 }
 

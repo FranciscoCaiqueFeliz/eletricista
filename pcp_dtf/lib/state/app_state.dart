@@ -10,6 +10,7 @@ import '../core/frases.dart';
 import '../core/logo_proc.dart';
 import '../core/mockup.dart';
 import '../core/models.dart';
+import '../core/montagem.dart';
 import '../core/util.dart';
 import '../data/repo.dart';
 
@@ -122,6 +123,7 @@ class AppState extends ChangeNotifier {
   List<ItemEstoque> get itensEstoque => _lista(Col.itensEstoque, ItemEstoque.fromJson);
   List<Movimento> get movimentos => _lista(Col.movimentos, Movimento.fromJson);
   List<Marco> get marcos => _lista(Col.marcos, Marco.fromJson);
+  List<Tira> get tiras => _lista(Col.tiras, Tira.fromJson);
   List<Cliente> get clientes => _lista(Col.clientes, Cliente.fromJson);
   List<Produto> get produtos => _lista(Col.produtos, Produto.fromJson)..sort((a, b) => semAcento(a.nome).compareTo(semAcento(b.nome)));
   Produto? produto(String? id) => id == null ? null : produtos.where((x) => x.id == id).firstOrNull;
@@ -702,6 +704,21 @@ class AppState extends ChangeNotifier {
   void reabrirOrcamento(String id) {
     if (ped(id)?.orcamentoRecusado ?? false) reabrirPedido(id);
   }
+
+  // ---------------------------------------------------------------- montagem do filme (contrato: docs/montagem-contrato.md)
+  Tira? tira(String? id) => id == null ? null : tiras.where((t) => t.id == id).firstOrNull;
+  PropostaTira propostaTira() => throw UnimplementedError();
+  void aplicarProposta() => throw UnimplementedError();
+  void adiarPedido(String pedidoId, bool adiar) => throw UnimplementedError();
+  void usarSobras(String pedidoId, bool usar) => throw UnimplementedError();
+  Future<Tira?> enviarTira() => throw UnimplementedError();
+  Future<Uint8List?> gerarArquivo(String tiraId, String pedaco) => throw UnimplementedError();
+  Future<Tira?> falhouAqui(String tiraId, String pedaco) => throw UnimplementedError();
+  Future<bool> marcarImpressa(String tiraId, {double? metrosReais}) => throw UnimplementedError();
+  Future<bool> separar(String tiraId, String pedidoId, int quantas) => throw UnimplementedError();
+  Future<Uint8List?> imagemArte(String path) => throw UnimplementedError();
+  Future<bool> anexarArte(String pedidoId, int aplicacao, Uint8List bytes, String nomeArquivo) => throw UnimplementedError();
+  Future<PecaEstoque?> enviarArteEstoque(PecaEstoque peca, Uint8List bytes, String nomeArquivo) => throw UnimplementedError();
 
   Future<void> sair() => repo.sair();
 }

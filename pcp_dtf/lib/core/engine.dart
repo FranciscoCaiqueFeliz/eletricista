@@ -6,6 +6,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'models.dart';
+import 'montagem.dart';
 import 'util.dart';
 
 const double _eps = 1e-9;
@@ -94,13 +95,14 @@ class Demanda {
   const Demanda(this.areaCm2, this.metrosFilme, this.aplicacoesTotal);
 }
 
-/// Área, metros de filme (com perda) e nº total de aplicações de um pedido.
+/// Área, metros de filme e nº total de aplicações de um pedido.
+/// Pedido que nasceu de orçamento usa os metros da montagem de verdade; o feito à mão, a estimativa por área com perda.
 Demanda demanda(Pedido p, Config config) {
   final pecas = p.pecas;
   final soma = p.aplicacoes.fold<double>(0, (s, a) => s + a.larguraCm * a.alturaCm);
   final area = pecas * soma;
   final largura = config.filme.larguraUtilCm > 0 ? config.filme.larguraUtilCm : 58;
-  final metros = r2(area / (largura * 100) * (1 + config.filme.perdaPct / 100));
+  final metros = (p.deMockup ? metrosMontagem(p, config) : null) ?? r2(area / (largura * 100) * (1 + config.filme.perdaPct / 100));
   return Demanda(area, metros, pecas * p.aplicacoes.length);
 }
 

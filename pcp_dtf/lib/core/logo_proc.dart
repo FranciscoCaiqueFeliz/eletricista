@@ -42,6 +42,8 @@ Uint8List _rgba(img.Image im) {
   return out;
 }
 
+Uint8List bytesRgba(img.Image im) => _rgba(im);
+
 img.Image _imagem(Uint8List d, int w, int h, img.Image de) =>
     img.Image.fromBytes(width: w, height: h, bytes: d.buffer, bytesOffset: d.offsetInBytes, numChannels: 4, iccp: de.iccProfile);
 
