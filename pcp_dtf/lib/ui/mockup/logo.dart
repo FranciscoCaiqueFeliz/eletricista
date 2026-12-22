@@ -96,9 +96,9 @@ class _LogoPainter extends CustomPainter {
 
     canvas.saveLayer(tudo, Paint());
     if (cor.escura) {
-      // branco do DTF: a silhueta do logo, um fio maior que a tinta
+      // branco do DTF: a silhueta do logo, um fio menor que a tinta, para não sobrar contorno branco
       const fio = .05;
-      canvas.saveLayer(tudo, Paint()..imageFilter = ui.ImageFilter.dilate(radiusX: fio, radiusY: fio));
+      canvas.saveLayer(tudo, Paint()..imageFilter = ui.ImageFilter.erode(radiusX: fio, radiusY: fio));
       estampa(Paint()..colorFilter = ColorFilter.mode(Colors.white.withValues(alpha: .92), BlendMode.srcIn));
       canvas.restore();
     }

@@ -33,7 +33,7 @@ void main() {
       corId: 'verde-bandeira',
       grade: {'P': 2, 'M': 5, 'XG': 1},
       logos: [
-        LogoMockup(face: Face.frente, origemPath: 'p1/a.jpg', tratadoPath: 'p1/a.png', pxLargura: 1200, pxAltura: 800, fundoRemovido: false, tolerancia: 20, limpezaBordaPx: 0, xCm: 13.5, yCm: 16, larguraCm: 25, alturaCm: 16.7),
+        LogoMockup(face: Face.frente, origemPath: 'p1/a.jpg', tratadoPath: 'p1/a.png', pxLargura: 1200, pxAltura: 800, fundoRemovido: false, tolerancia: 20, limpezaBordaPx: 0, toques: [(x: .25, y: .5), (x: 1, y: 0)], xCm: 13.5, yCm: 16, larguraCm: 25, alturaCm: 16.7),
         LogoMockup(face: Face.costas, pxLargura: 500, pxAltura: 500, xCm: 12, yCm: 15, larguraCm: 28, alturaCm: 28),
       ],
       clienteTrazPeca: true,
@@ -45,6 +45,8 @@ void main() {
     expect(v.pecas, 8);
     expect(v.logoDe(Face.costas)!.larguraCm, 28);
     expect(v.logoDe(Face.frente)!.fundoRemovido, isFalse);
+    expect(v.logoDe(Face.frente)!.toques, [(x: .25, y: .5), (x: 1.0, y: 0.0)]);
+    expect(LogoMockup.fromJson({'face': 'frente'}).toques, isEmpty);
     final vazio = Mockup.fromJson({'id': 'x', 'corId': 'não existe'});
     expect((vazio.corId, vazio.pecas, vazio.logos.length), ('preto', 0, 0));
   });
@@ -177,12 +179,128 @@ void main() {
       final p = await s.salvarOrcamento(Mockup(id: 'm1', grade: {'M': 4}), cliente: 'Ana', precoUnit: 40, previewJpg: Uint8List(3));
       expect((p!.id, s.ped('m1')!.status, s.mockup('m1')!.precoUnit), ('m1', 'orcamento', 40.0));
       expect(s.mockup('m1')!.previewPath, isNotNull);
-      s.aprovarOrcamento('m1');
+      expect(s.aprovarOrcamento('m1'), isTrue);
       expect(s.ped('m1')!.status, 'novo');
       s.recusarOrcamento('m1'); // já respondido: não muda
       expect(s.ped('m1')!.status, 'novo');
       s.excluirPedido('m1');
       expect((s.ped('m1'), s.mockup('m1')), (null, null));
+      await fim(s);
+    });
+
+    // logo 400 x 400: disco preto com miolo branco cercado, fundo branco
+    Uint8List arquivo() {
+      final im = img.Image(width: 400, height: 400)..clear(img.ColorRgb8(255, 255, 255));
+      img.fillCircle(im, x: 200, y: 200, radius: 150, color: img.ColorRgb8(0, 0, 0));
+      return img.encodePng(img.fillCircle(im, x: 200, y: 200, radius: 50, color: img.ColorRgb8(255, 255, 255)));
+    }
+
+    test('toques valem na prévia e no tratamento, e refazem com a tolerância', () async {
+      final s = await socio();
+      final l = await s.enviarLogo('m1', Face.frente, arquivo(), 'l.png');
+      num meio(Uint8List b) => img.decodePng(b)!.getPixel(200, 200).a;
+      expect(meio((await s.previaLogo(l)).png), 255);
+      l.toques.add((x: .5, y: .5));
+      expect(meio((await s.previaLogo(l)).png), 0);
+      final t = await s.tratarLogo('m1', l..tolerancia = 20);
+      expect(t.toques, [(x: .5, y: .5)]);
+      expect(t.tolerancia, 20);
+      expect(meio((await s.repo.baixarArquivo(t.tratadoPath!))!), 0);
+      final d = await s.tratarLogo('m1', t.copy()..toques.removeLast());
+      expect(meio((await s.repo.baixarArquivo(d.tratadoPath!))!), 255);
+      await fim(s);
+    });
+
+    test('ponta a ponta: logo, orçamento, aprovar, venda e programação', () async {
+      final s = await socio();
+      s.seed();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      final l = await s.enviarLogo('m1', Face.frente, arquivo(), 'l.png');
+      final m = Mockup(id: 'm1', grade: {'M': 10}, logos: [l]);
+      final p = await s.salvarOrcamento(m, cliente: 'Ana', prazo: ymd(addDays(agoraMs(), 5)));
+      final sugerido = s.orcamentoDe(m).precoSugeridoUnit;
+      FinCtx f() => FinCtx(s.estado, s.finDespesas, s.finVendas, s.finCustos, s.finParams);
+      s.programar();
+      expect((p!.ativo, s.ops.length, s.contexto().fim.length, todosMarcos(s.pedidos, s.marcos).length, linhasPedidos(f()).length, s.finVendas.length), (false, 0, 0, 0, 0, 0));
+      expect((sugerido > 0, s.mockup('m1')!.precoUnit), (true, sugerido)); // 0 virou o sugerido do momento
+
+      // os custos sobem depois: o combinado não muda
+      s.putFinParams(FinParams({'filmeRm': 99.0, 'custoPecaPadrao': 60.0}));
+      expect(s.orcamentoDe(s.mockup('m1')!).precoSugeridoUnit, greaterThan(sugerido));
+      final o = s.orcamentoDe(s.mockup('m1')!);
+      expect(s.aprovarOrcamento('m1'), isTrue);
+      expect((s.ped('m1')!.status, s.finVendas.single.id, s.finVendas.single.precoUnit), ('novo', 'm1', sugerido));
+      final linha = linhasPedidos(f()).single;
+      expect((linha.receita, linha.r!.custoTotal, linha.r!.lucro), (o.total, o.custoTotal, o.lucro));
+      // segundo clique: não duplica nem troca o que foi ajustado na venda
+      s.put(Col.finVendas, s.finVendas.single..desconto = 5);
+      expect(s.aprovarOrcamento('m1'), isFalse);
+      expect((s.finVendas.length, s.finVendas.single.desconto), (1, 5));
+      s.programar();
+      expect(s.ops.where((x) => x.pedidoId == 'm1'), isNotEmpty);
+      expect(s.ped('m1')!.status, 'programado');
+      expect(jsonEncode([for (final x in s.pedidos) x.toJson(), for (final x in s.ops) x.toJson()]).toLowerCase(), isNot(contains('preco')));
+      expect(await s.salvarOrcamento(m, cliente: 'Ana'), isNull); // já respondido
+      await fim(s);
+    });
+
+    test('recusar e reabrir volta para orçamento; aprovado e cancelado não', () async {
+      final s = await socio();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      await s.salvarOrcamento(Mockup(id: 'm1', grade: {'M': 4}), cliente: 'Ana', precoUnit: 40);
+      s.reabrirOrcamento('m1');
+      expect(s.ped('m1')!.status, 'orcamento');
+      s.recusarOrcamento('m1');
+      expect((s.ped('m1')!.status, s.orcamentoRecusado(s.ped('m1')!), s.finVendas.length), ('cancelado', true, 0));
+      expect(s.aprovarOrcamento('m1'), isFalse);
+      s.reabrirOrcamento('m1');
+      expect(s.ped('m1')!.status, 'orcamento');
+      expect(s.aprovarOrcamento('m1'), isTrue);
+      s.cancelarPedido('m1');
+      expect(s.orcamentoRecusado(s.ped('m1')!), isFalse);
+      s.reabrirOrcamento('m1');
+      expect(s.ped('m1')!.status, 'cancelado');
+      await fim(s);
+    });
+
+    test('arquivos: some só o que ninguém usa', () async {
+      final s = await socio();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      Future<bool> tem(String? p) async => await s.repo.baixarArquivo(p!) != null;
+      final a = await s.enviarLogo('m1', Face.frente, arquivo(), 'l.png');
+      final b = await s.tratarLogo('m1', a..tolerancia = 20);
+      await s.salvarOrcamento(Mockup(id: 'm1', grade: {'M': 4}, logos: [b]), cliente: 'Ana', previewJpg: Uint8List(3));
+      final previa = s.mockup('m1')!.previewPath;
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect([await tem(b.origemPath), await tem(b.tratadoPath), await tem(previa), await tem(a.tratadoPath)], [true, true, true, false]);
+
+      // outro mockup salvo usa o mesmo original: não pode sumir
+      s.put(Col.mockups, Mockup(id: 'm2', logos: [LogoMockup(face: Face.frente, origemPath: b.origemPath)]));
+      final c = await s.enviarLogo('m1', Face.frente, arquivo(), 'novo.png');
+      s.descartarMockup('m1'); // ainda sem salvar: só o que é novo sai
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect([await tem(c.origemPath), await tem(b.origemPath), await tem(b.tratadoPath)], [false, true, true]);
+      final d = await s.enviarLogo('m1', Face.frente, arquivo(), 'novo.png');
+      await s.salvarOrcamento(s.mockup('m1')!.copy()..logos = [d], cliente: 'Ana');
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect([await tem(d.origemPath), await tem(d.tratadoPath), await tem(previa), await tem(b.tratadoPath), await tem(b.origemPath)], [true, true, true, false, true]);
+      s.excluirPedido('m1');
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect([await tem(d.origemPath), await tem(previa), await tem(b.origemPath)], [false, false, true]);
+      await fim(s);
+    });
+
+    test('banco falhou ao salvar: devolve null e não apaga arquivo nenhum', () async {
+      SharedPreferences.setMockInitialValues({'pcp-dtf:papel': 'socio'});
+      final repo = _RepoFalho(await SharedPreferences.getInstance()), s = AppState(repo), msgs = <String>[];
+      s.onToast = msgs.add;
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      final a = await s.enviarLogo('m1', Face.frente, arquivo(), 'l.png');
+      final b = await s.tratarLogo('m1', a);
+      repo.falha = true;
+      expect(await s.salvarOrcamento(Mockup(id: 'm1', grade: {'M': 4}, logos: [b]), cliente: 'Ana'), isNull);
+      expect((s.ped('m1'), s.mockup('m1'), msgs.last.startsWith('Não foi possível')), (null, null, true));
+      expect(await repo.baixarArquivo(a.tratadoPath!), isNotNull);
       await fim(s);
     });
 
@@ -257,4 +375,85 @@ void main() {
     expect((padrao.pecaBase > 0, padrao.origemPeca), (true, 'padrao'));
     expect(calcular(f, p, pecaCusto: 20).pecaBase, 200); // valor forçado continua valendo
   });
+
+  group('orçar', () {
+    FinCtx ctx() => FinCtx(estadoInicial(), [], [], [], FinParams());
+    Mockup mk(int n, {bool traz = false, double preco = 0}) => Mockup(
+        id: 'p1', grade: {'M': n ~/ 2, 'G': n - n ~/ 2}, clienteTrazPeca: traz, precoUnit: preco, logos: [aplicarAtalho(logo(4000, 3000), kAtalhos[1]), aplicarAtalho(logo(4000, 4000), kAtalhos[3])]);
+
+    for (final n in [10, 60]) {
+      for (final traz in [false, true]) {
+        test('$n peças${traz ? ', cliente traz a peça' : ''}: igual ao Financeiro depois de aprovar', () {
+          final f0 = ctx(), m = mk(n, traz: traz), o = orcar(f0, m);
+          final p = pedidoDoMockup(m, codigo: 'P-1', criadoEm: 1)..status = 'novo';
+          final f = FinCtx(f0.e..pedidos = [p], [], [FinVenda(id: 'p1', precoUnit: o.precoUnit)], [], f0.pr);
+          final l = linhasPedidos(f).single;
+          final (mn, mx) = faixaMercado(f.pr, n);
+          expect((o.pecas, o.metrosFilme, o.minutosImpressao, o.minutosTotal), (l.c.pecas, l.c.metros, l.c.minImp, l.c.minTotal));
+          expect((o.total, o.custoTotal, o.lucro), (l.receita, l.r!.custoTotal, l.r!.lucro));
+          expect((o.precoSugeridoUnit, o.precoUnit), (r2(l.c.precoUnit), r2(l.c.precoUnit)));
+          expect((o.mercadoMin, o.mercadoMax, o.foraDaFaixa), (mn, mx, o.precoUnit < mn || o.precoUnit > mx));
+          expect(l.c.pecaBase, traz ? 0 : n * f.pr.n('custoPecaPadrao'));
+          expect(o.metrosFilme, demanda(p, f.e.config).metrosFilme);
+        });
+      }
+    }
+
+    test('preço: o digitado vale mais que o do mockup, que vale mais que o sugerido', () {
+      expect(orcar(ctx(), mk(10, preco: 40), precoUnit: 33).precoUnit, 33);
+      expect(orcar(ctx(), mk(10, preco: 40), precoUnit: 0).precoUnit, 40);
+      expect(orcar(ctx(), mk(10), precoUnit: 0).precoUnit, orcar(ctx(), mk(10)).precoSugeridoUnit);
+    });
+
+    test('sem peças ou sem logo não quebra', () {
+      for (final m in [Mockup(id: 'x'), Mockup(id: 'x', grade: {'M': 3}), Mockup(id: 'x', logos: [aplicarAtalho(logo(), kAtalhos[1])])]) {
+        final o = orcar(ctx(), m);
+        for (final v in [o.metrosFilme, o.minutosTotal, o.custoTotal, o.precoSugeridoUnit, o.precoUnit, o.total, o.lucro]) {
+          expect(v.isFinite, isTrue);
+        }
+        expect(o.avisos.any((a) => a.contains('quantidade')), m.pecas == 0);
+        expect(o.avisos.any((a) => a.contains('Nenhum logo')), m.logos.isEmpty);
+      }
+    });
+
+    test('avisos', () {
+      Mockup costas(Map<String, int> g, {int px = 4000}) => Mockup(id: 'x', grade: g, logos: [aplicarAtalho(logo(px, px), kAtalhos[2])]);
+      String av(Mockup m, [double? preco]) => orcar(ctx(), m, precoUnit: preco).avisos.join('|');
+      expect(av(costas({'PP': 1, 'P': 2, 'M': 9})), contains('Logo das costas (28 cm) pode não caber em PP e P.'));
+      expect(av(costas({'P': 0, 'M': 9})), isNot(contains('caber'))); // só tamanhos com peças
+      expect(av(costas({'P': 1})), contains('caber em P.'));
+      expect(av(costas({'M': 9}, px: 1000)), contains('com 91 DPI: pode sair borrado. Reduza para até 16,9 cm'));
+      expect(av(costas({'M': 9})), isNot(contains('DPI')));
+      expect(av(costas({'M': 9}), 5), allOf(contains('abaixo do custo'), contains('abaixo da faixa')));
+      expect(av(costas({'M': 9}), 200), allOf(contains('acima da faixa'), isNot(contains('custo'))));
+      expect(kLarguraMaxLogoCm.keys, kTamanhos);
+    });
+  });
+
+  test('texto e link do WhatsApp', () {
+    final m = Mockup(id: 'x', corId: 'azul-royal', grade: {'P': 2, 'M': 5, 'G': 3}, clienteTrazPeca: true, logos: [aplicarAtalho(logo(1000, 500), kAtalhos[1])]);
+    final o = orcar(FinCtx(estadoInicial(), [], [], [], FinParams()), m, precoUnit: 45);
+    final t = textoWhatsApp(m, o, cliente: 'Ana', codigo: 'P-0007', prazo: '2027-01-15', validade: '2027-01-10').replaceAll('\u00a0', ' ');
+    for (final x in ['Olá, Ana!', 'P-0007', '10 camisetas, cor azul royal', '2 P, 5 M e 3 G', 'na frente: 25 x 12,5 cm', 'fornecidas por você', r'Preço por peça: R$ 45,00', r'Total: R$ 450,00', 'entrega: 15/01/2027', 'até 10/01/2027']) {
+      expect(t, contains(x));
+    }
+    expect(t.toLowerCase(), isNot(matches(RegExp('custo|lucro|dpi|dtf|filme|margem|mercado'))));
+    final curto = textoWhatsApp(Mockup(id: 'x', grade: {'M': 1}), o);
+    expect(curto, isNot(matches(RegExp('null|Prazo|válido|Estampa|fornecidas'))));
+
+    for (final tel in ['(15) 99999-1234', '015 99999-1234', '+55 15 99999-1234', '5515999991234']) {
+      expect(linkWhatsApp(tel, 'a & b'), 'https://wa.me/5515999991234?text=a%20%26%20b', reason: tel);
+    }
+    expect(linkWhatsApp('(55) 99999-1234', ''), 'https://wa.me/5555999991234?text='); // DDD 55
+    expect(linkWhatsApp(null, 'oi'), 'https://wa.me/?text=oi');
+    expect(linkWhatsApp('9999', 'oi'), 'https://wa.me/?text=oi');
+    expect(Uri.parse(linkWhatsApp('', t)).queryParameters['text'], t);
+  });
+}
+
+class _RepoFalho extends LocalRepo {
+  bool falha = false;
+  _RepoFalho(super.prefs);
+  @override
+  Future<void> salvar(String col, String id, Map<String, dynamic> doc) => falha ? Future.error('sem internet') : super.salvar(col, id, doc);
 }

@@ -885,11 +885,12 @@ class _CamisetaPronta extends CustomPainter {
 /// preta destacar e a branca não estourar.
 class FundoEstudio extends StatelessWidget {
   final Widget child;
-  const FundoEstudio({super.key, required this.child});
+  final double raio;
+  const FundoEstudio({super.key, required this.child, this.raio = Tema.raio});
   @override
   Widget build(BuildContext context) => DecoratedBox(
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(Tema.raio),
+          borderRadius: BorderRadius.circular(raio),
           gradient: const RadialGradient(center: Alignment(-.15, -.2), radius: .95, colors: [Tema.linhaForte, Tema.linha, Tema.superficie], stops: [0, .55, 1]),
         ),
         child: child,

@@ -31,6 +31,9 @@ class PalcoCamiseta extends StatelessWidget {
   final ValueChanged<bool>? onGesto;
   final bool emGesto;
 
+  /// Só camiseta e logo, sem fundo, filme nem medidas: é o que o cliente recebe.
+  final bool limpo;
+
   const PalcoCamiseta({
     super.key,
     required this.cor,
@@ -45,14 +48,16 @@ class PalcoCamiseta extends StatelessWidget {
     this.onMudou,
     this.onGesto,
     this.emGesto = false,
+    this.limpo = false,
   });
 
   @override
   Widget build(BuildContext context) {
     final area = areaImpressaoCm(face);
     final l = logo, im = imagem;
-    return FundoEstudio(
-      child: ClipRect(
+    Widget fundo(Widget child) => limpo ? child : FundoEstudio(child: child);
+    return fundo(
+      ClipRect(
         child: Padding(
           padding: const EdgeInsets.all(6),
           child: LayoutBuilder(builder: (c, k) {
@@ -60,16 +65,17 @@ class PalcoCamiseta extends StatelessWidget {
             // malha e filme juntos: as marcas do filme mudam de tinta conforme a malha
             List<Widget> malha(CorCamiseta x) => [
                   Positioned.fromRect(rect: escala.retParaPx(kQuadroCamiseta), child: CamisetaBase(cor: x, face: face)),
-                  Positioned.fromRect(
-                    rect: escala.retParaPx(area),
-                    child: FilmeDtf(
-                      larguraCm: area.width,
-                      alturaCm: area.height,
-                      escura: x.escura,
-                      reflexo: corHex(x.hex).computeLuminance() > .8 ? 1 : .4,
-                      mostrarTamanho: l == null,
+                  if (!limpo)
+                    Positioned.fromRect(
+                      rect: escala.retParaPx(area),
+                      child: FilmeDtf(
+                        larguraCm: area.width,
+                        alturaCm: area.height,
+                        escura: x.escura,
+                        reflexo: corHex(x.hex).computeLuminance() > .8 ? 1 : .4,
+                        mostrarTamanho: l == null,
+                      ),
                     ),
-                  ),
                 ];
             // As camadas têm chave porque a guia entra e sai no meio do arraste: sem ela, o editor
             // seria recriado e o gesto morreria.
@@ -88,7 +94,7 @@ class PalcoCamiseta extends StatelessWidget {
               if (l != null && im == null)
                 Positioned.fromRect(key: const ValueKey('abrindo'), rect: escala.retParaPx(area), child: const Center(child: SizedBox.square(dimension: 28, child: CircularProgressIndicator(strokeWidth: 3)))),
               if (l != null && emGesto && _noCentro(l)) _guia(escala, area),
-              if (l != null) _medida(escala, l, k.biggest),
+              if (l != null && !limpo) _medida(escala, l, k.biggest),
               if (l != null && im != null && onMudou != null) Positioned.fill(key: const ValueKey('editor'), child: EditorLogo(logo: l, escala: escala, onMudou: onMudou!, onGesto: onGesto ?? (_) {})),
             ]);
           }),

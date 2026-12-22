@@ -24,8 +24,8 @@ void main() {
 
   double dist(int x, int y) => sqrt(pow(x - c, 2) + pow(y - c, 2));
   int a(img.Image im, int x, int y) => im.getPixel(x, y).a.toInt();
-  LogoTratado tratar(Uint8List b, {bool fundo = true, double tol = 12, int borda = 1, int? maxPx}) =>
-      tratarBytes((bytes: b, fundoRemovido: fundo, tolerancia: tol, limpezaBordaPx: borda, maxPx: maxPx))!;
+  LogoTratado tratar(Uint8List b, {List<({double x, double y})> toques = const [], bool fundo = true, double tol = 12, int borda = 1, int? maxPx}) =>
+      tratarBytes((bytes: b, fundoRemovido: fundo, tolerancia: tol, limpezaBordaPx: borda, toques: toques, maxPx: maxPx))!;
 
   for (final (nome, r, g, b) in [('preto', 10, 10, 10), ('vermelho', 200, 20, 40), ('azul', 20, 60, 170), ('amarelo', 250, 200, 10)]) {
     test('JPG de WhatsApp ($nome) perde o fundo sem halo sobre preto e mantém o branco interno', () {
@@ -68,6 +68,66 @@ void main() {
       }
     }
     expect((a(fechado, c, c), a(aberto, c, c)), (255, 0)); // cercado fica; ligado à borda sai
+  });
+
+  group('tocar para apagar', () {
+    // disco azul com um quadro cercado cinza (247) e, ao lado, branco (255) separado só por um contorno de 3 px
+    final azul = img.ColorRgb8(38, 124, 188), cinza = img.ColorRgb8(247, 247, 247);
+    img.Image desenho() {
+      final im = img.Image(width: n, height: n)..clear(cinza);
+      img.fillCircle(im, x: c, y: c, radius: raio, color: azul, antialias: true);
+      img.fillRect(im, x1: 130, y1: 150, x2: 270, y2: 250, color: branco);
+      img.fillRect(im, x1: 197, y1: 150, x2: 199, y2: 250, color: azul);
+      img.fillRect(im, x1: 130, y1: 150, x2: 196, y2: 250, color: cinza); // esquerda = fundo cercado
+      img.fillRect(im, x1: 180, y1: 290, x2: 220, y2: 320, color: cinza); // outro pedaço cercado
+      return im;
+    }
+
+    const esq = (x: 160 / n, y: 200 / n), baixo = (x: 200 / n, y: 305 / n);
+    for (final (nome, arq) in [('PNG', img.encodePng(desenho())), ('JPG ruim', jpgRuim(desenho()))]) {
+      test('$nome: sai só o pedaço tocado, sem halo e sem vazar para o branco', () {
+        final sem = img.decodePng(tratar(arq).png)!, s = img.decodePng(tratar(arq, toques: [esq]).png)!;
+        expect((a(sem, 160, 200), a(sem, 235, 200), a(sem, 200, 305)), (255, 255, 255));
+        var halo = 0.0;
+        for (var y = 0; y < n; y++) {
+          for (var x = 0; x < n; x++) {
+            final p = s.getPixel(x, y), k = p.a / 255;
+            if (x > 135 && x < 191 && y > 155 && y < 245) expect(p.a, 0, reason: '$x,$y');
+            if (x > 203 && x < 268 && y > 153 && y < 247) {
+              expect(p.a, 255, reason: 'vazou em $x,$y');
+              expect(p.r, greaterThan(225));
+            }
+            if (x > 135 && x < 197 && y > 155 && y < 245) halo = max(halo, p.r * k - 38);
+            // longe do toque nada muda
+            if (y > 262 || x < 120 || x > 280) expect((p.r, p.a), (sem.getPixel(x, y).r, sem.getPixel(x, y).a));
+          }
+        }
+        expect(halo, lessThan(75));
+        expect(a(s, 198, 200), greaterThan(200)); // o contorno fino continua
+      });
+    }
+
+    test('ordem, desfazer, toque no transparente e manter fundo', () {
+      final png = img.encodePng(desenho());
+      final um = tratar(png, toques: [esq]).png, dois = img.decodePng(tratar(png, toques: [esq, baixo]).png)!;
+      expect((a(dois, 160, 200), a(dois, 200, 305), a(dois, 235, 200)), (0, 0, 255));
+      expect(tratar(png, toques: [esq, (x: 0, y: 0), esq, (x: 1, y: 1)]).png, um); // já transparente: nada
+      expect(tratar(png, toques: [esq], fundo: false).png, png);
+      final im = desenho(), antes = im.toUint8List().toList();
+      apagarToques(im, [esq]);
+      expect(im.toUint8List(), antes);
+    });
+
+    test('pega na cor tocada, não atravessa o transparente e respeita a tolerância', () {
+      final im = img.Image(width: 90, height: 30, numChannels: 4);
+      img.fillRect(im, x1: 5, y1: 5, x2: 30, y2: 25, color: img.ColorRgba8(200, 200, 200, 255));
+      img.fillRect(im, x1: 50, y1: 5, x2: 80, y2: 25, color: img.ColorRgba8(200, 200, 200, 255));
+      img.fillRect(im, x1: 20, y1: 5, x2: 30, y2: 25, color: img.ColorRgba8(150, 150, 150, 255));
+      const t = [(x: 10 / 90, y: .5)];
+      final s = apagarToques(im, t, tolerancia: 10);
+      expect((a(s, 10, 15), a(s, 28, 15), a(s, 60, 15)), (0, 255, 255));
+      expect(a(apagarToques(im, t, tolerancia: 30), 28, 15), 0);
+    });
   });
 
   test('tolerância: fundo acinzentado só sai com ela maior', () {

@@ -17,6 +17,8 @@ class EtapasMockup extends StatelessWidget {
   Widget build(BuildContext context) => Row(children: [
         for (final (i, t) in etapas.indexed)
           Expanded(
+            // cada etapa ocupa conforme o nome: as quatro cabem em 360 px sem cortar
+            flex: t.length + 3,
             child: Semantics(
               button: true,
               selected: i == atual,
@@ -26,18 +28,18 @@ class EtapasMockup extends StatelessWidget {
               child: InkWell(
                 onTap: () => onIr(i),
                 child: Container(
-                  constraints: const BoxConstraints(minHeight: 48),
-                  padding: const EdgeInsets.fromLTRB(4, 10, 4, 8),
+                  constraints: const BoxConstraints(minHeight: 52),
+                  padding: const EdgeInsets.fromLTRB(3, 6, 3, 6),
                   decoration: BoxDecoration(border: Border(bottom: BorderSide(color: i == atual ? Tema.destaque : Tema.linha, width: 4))),
-                  child: Text.rich(
-                    TextSpan(children: [
-                      TextSpan(text: '${i + 1}  ', style: TextStyle(color: i == atual ? Tema.destaque : Tema.linhaForte)),
-                      TextSpan(text: t.toUpperCase()),
-                    ]),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Tema.titulo(19, cor: i == atual ? Tema.texto : Tema.textoFraco),
-                  ),
+                  child: Column(mainAxisAlignment: MainAxisAlignment.end, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text('${i + 1}', style: Tema.numero(12, cor: i == atual ? Tema.destaque : Tema.textoFraco)),
+                    const SizedBox(height: 3),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(t.toUpperCase(), maxLines: 1, softWrap: false, style: Tema.titulo(17, cor: i == atual ? Tema.texto : Tema.textoFraco)),
+                    ),
+                  ]),
                 ),
               ),
             ),
@@ -95,16 +97,19 @@ class _BotaoPassoState extends State<BotaoPasso> {
   }
 }
 
+Color corDpi(LogoMockup l) => switch (nivelDpi(l.dpi)) { NivelDpi.bom => Tema.ok, NivelDpi.medio => Tema.aviso, NivelDpi.baixo => Tema.ruim };
+
 /// Qualidade da impressão no tamanho atual. Cor e texto dizem a mesma coisa.
 class SeloDpi extends StatelessWidget {
   final LogoMockup logo;
   const SeloDpi({super.key, required this.logo});
   @override
   Widget build(BuildContext context) {
-    final (cor, texto) = switch (nivelDpi(logo.dpi)) {
-      NivelDpi.bom => (Tema.ok, 'Nítido na impressão'),
-      NivelDpi.medio => (Tema.aviso, 'Perde um pouco de definição'),
-      NivelDpi.baixo => (Tema.ruim, 'Vai sair borrado: diminua ou use um arquivo maior'),
+    final cor = corDpi(logo);
+    final texto = switch (nivelDpi(logo.dpi)) {
+      NivelDpi.bom => 'Nítido na impressão',
+      NivelDpi.medio => 'Perde um pouco de definição',
+      NivelDpi.baixo => 'Vai sair borrado: diminua ou use um arquivo maior',
     };
     // para baixo: o "máximo" escrito nunca pode ficar abaixo de 300 DPI
     final maximo = (larguraMaximaCm(logo.pxLargura) * 10).floor() / 10;
@@ -207,4 +212,55 @@ class GradeTamanhos extends StatelessWidget {
             ),
         ]);
       });
+}
+
+/// Preço sempre à vista. Enquanto falta algo, diz o quê em vez de mostrar zero.
+class BarraPreco extends StatelessWidget {
+  final Orcamento orcamento;
+  final bool temLogo;
+  final VoidCallback? onContinuar;
+  const BarraPreco({super.key, required this.orcamento, required this.temLogo, this.onContinuar});
+  @override
+  Widget build(BuildContext context) {
+    final o = orcamento, temPecas = o.pecas > 0;
+    final falta = !temLogo && !temPecas
+        ? 'Falta escolher o logo e a quantidade de peças'
+        : !temLogo
+            ? 'Falta escolher o logo'
+            : !temPecas
+                ? 'Falta a quantidade de peças'
+                : null;
+    return Semantics(
+      container: true,
+      label: 'Preço',
+      child: Container(
+        decoration: const BoxDecoration(color: Tema.superficie, border: Border(top: BorderSide(color: Tema.linhaForte))),
+        padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
+        constraints: const BoxConstraints(minHeight: 66),
+        child: Row(children: [
+          Expanded(
+            child: falta != null
+                ? Text(falta, style: const TextStyle(color: Tema.textoFraco, fontWeight: FontWeight.w600, height: 1.25))
+                : Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    FittedBox(fit: BoxFit.scaleDown, child: Text(brl(o.total), style: Tema.numero(26))),
+                    const SizedBox(height: 3),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text.rich(
+                        TextSpan(children: [
+                          TextSpan(text: brl(o.precoUnit), style: Tema.numero(16, cor: Tema.destaque)),
+                          TextSpan(text: ' por peça · ${o.pecas} ${o.pecas == 1 ? 'peça' : 'peças'}', style: const TextStyle(fontSize: 14, color: Tema.textoFraco)),
+                        ]),
+                      ),
+                    ),
+                  ]),
+          ),
+          if (onContinuar != null) ...[
+            const SizedBox(width: 10),
+            FilledButton(style: FilledButton.styleFrom(minimumSize: const Size(48, 48)), onPressed: onContinuar, child: const Text('Continuar')),
+          ],
+        ]),
+      ),
+    );
+  }
 }

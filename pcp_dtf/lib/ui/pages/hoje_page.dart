@@ -22,7 +22,7 @@ class HojePage extends StatelessWidget {
     final now = agoraMs(), d0 = sod(now), d1 = addDays(d0, 1);
     bool ativoPed(Op o) {
       final p = s.ped(o.pedidoId);
-      return p != null && p.status != 'cancelado';
+      return p != null && p.status != 'cancelado' && p.status != 'orcamento';
     }
 
     final ops = s.ops.where((o) {

@@ -48,6 +48,9 @@ final List<Aba> kAbas = [
 class Navegacao extends InheritedWidget {
   final void Function(String id) ir;
   const Navegacao({super.key, required this.ir, required super.child});
+
+  /// Para quem está num painel aberto por cima (fora desta árvore).
+  static void Function(String id)? global;
   static Navegacao? of(BuildContext c) => c.dependOnInheritedWidgetOfExactType<Navegacao>();
   @override
   bool updateShouldNotify(Navegacao old) => false;
@@ -154,12 +157,13 @@ class _AppShellState extends State<AppShell> {
     );
 
     void ir(String id) => setState(() => atual = id);
+    Navegacao.global = ir;
     final conteudo = Navegacao(ir: ir, child: corpo);
 
     if (larga) {
       return Scaffold(
         appBar: appBar,
-        body: Row(children: [
+        body: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           NavigationRail(
             minExtendedWidth: 230,
             extended: MediaQuery.sizeOf(context).width >= 1200,

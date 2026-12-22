@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 
 import '../core/engine.dart' as eng;
 import '../core/estoque.dart' as est;
+import '../core/financeiro_calc.dart';
 import '../core/frases.dart';
 import '../core/logo_proc.dart';
 import '../core/mockup.dart';
@@ -50,6 +51,7 @@ class AppState extends ChangeNotifier {
     _cache.clear();
     _origens.clear();
     _pequenas.clear();
+    _subidos.clear();
     resultado = null;
     if (usuario == null) {
       notifyListeners();
@@ -409,12 +411,11 @@ class AppState extends ChangeNotifier {
     }
     del(Col.pedidos, id);
     if (socio && finVendas.any((v) => v.id == id)) del(Col.finVendas, id);
-    if (socio && mockup(id) != null) del(Col.mockups, id);
+    if (socio && mockup(id) != null) _excluirMockup(id);
     toast('Pedido ${p.codigo} excluído.');
   }
 
   // ---------------------------------------------------------------- mockup e orçamento
-  // Falta (fase 3): preço real e a venda ao aprovar.
   static const kMaxPxWeb = 4000, kMaxPxPrevia = 1200;
 
   // Últimos arquivos usados, para não baixar de novo a cada ajuste: original e cópia pequena, pelo caminho.
@@ -437,14 +438,14 @@ class AppState extends ChangeNotifier {
   }
 
   Future<LogoTratado> _tratar(Uint8List b, LogoMockup l, int? maxPx, String nome) async {
-    final r = await compute(tratarBytes, (bytes: b, fundoRemovido: l.fundoRemovido, tolerancia: l.tolerancia, limpezaBordaPx: l.limpezaBordaPx, maxPx: maxPx));
+    final r = await compute(tratarBytes, (bytes: b, fundoRemovido: l.fundoRemovido, tolerancia: l.tolerancia, limpezaBordaPx: l.limpezaBordaPx, toques: l.toques, maxPx: maxPx));
     if (r == null) throw FormatException('$nome não abriu: use só PNG ou JPG. Se for GIF, TIF, PDF ou outro, salve como PNG e envie de novo.');
     return r;
   }
 
   Future<LogoMockup> _guardarTratado(String mockupId, LogoMockup l, LogoTratado r) async => l.copy()
     // nome novo a cada tratamento: a tela pode guardar a imagem em cache pelo caminho
-    ..tratadoPath = await repo.subirArquivo('$mockupId/${uid('${l.face.name}-tratado')}.png', r.png)
+    ..tratadoPath = await _subir(mockupId, '${l.face.name}-tratado', 'png', r.png)
     ..pxLargura = r.largura
     ..pxAltura = r.altura
     ..bordaClara = r.bordaClara;
@@ -454,14 +455,12 @@ class AppState extends ChangeNotifier {
   Future<LogoMockup> enviarLogo(String mockupId, Face face, Uint8List bytes, String nomeArquivo) async {
     final l = LogoMockup(face: face);
     final r = await _tratar(bytes, l, kIsWeb ? kMaxPxWeb : null, 'O arquivo $nomeArquivo');
-    final ext = r.origemPng ? 'png' : 'jpg';
-    final path = l.origemPath =
-        await repo.subirArquivo('$mockupId/${uid('${face.name}-original')}.$ext', bytes, contentType: r.origemPng ? 'image/png' : 'image/jpeg');
+    final path = l.origemPath = await _subir(mockupId, '${face.name}-original', r.origemPng ? 'png' : 'jpg', bytes);
     _ultimos(_origens, path, () async => bytes);
     return aplicarAtalho(await _guardarTratado(mockupId, l, r), kAtalhos.firstWhere((a) => a.id == (face == Face.frente ? 'centro_frente' : 'costas')));
   }
 
-  /// Refaz o PNG tratado a partir do original, com tolerancia, limpezaBordaPx e fundoRemovido do [logo].
+  /// Refaz o PNG tratado a partir do original, com tolerancia, limpezaBordaPx, fundoRemovido e toques do [logo].
   /// Os pixels (e o DPI) devolvidos são os da imagem que vai para a impressão.
   Future<LogoMockup> tratarLogo(String mockupId, LogoMockup logo) async {
     final l = logo.copy(); // a tela pode mexer no logo enquanto processa
@@ -480,7 +479,51 @@ class AppState extends ChangeNotifier {
     return (png: r.png, bordaClara: r.bordaClara);
   }
 
-  /// Salva o pedido (status 'orcamento') e o mockup com o mesmo id. null = não é sócio ou não tem peças.
+  // ---------- arquivos: só apaga o que nenhum mockup salvo usa
+  final Map<String, Set<String>> _subidos = {}; // mockup -> arquivos enviados nesta sessão
+
+  Future<String> _subir(String mockupId, String nome, String ext, Uint8List b) async {
+    final path = await repo.subirArquivo('$mockupId/${uid(nome)}.$ext', b, contentType: ext == 'png' ? 'image/png' : 'image/jpeg');
+    _subidos.putIfAbsent(mockupId, () => {}).add(path);
+    return path;
+  }
+
+  Set<String> _arquivosDe(Mockup? m) => {
+        if (m?.previewPath != null) m!.previewPath!,
+        for (final l in m?.logos ?? const <LogoMockup>[]) ...[?l.origemPath, ?l.tratadoPath],
+      };
+
+  /// Falhar aqui não atrapalha ninguém: sobra um arquivo sem uso.
+  Future<void> _apagarSemUso(Set<String> paths) async {
+    if (!carregado.contains(Col.mockups)) return; // sem a lista não dá para saber o que está em uso
+    final emUso = {for (final m in mockups) ..._arquivosDe(m)};
+    final sai = paths.difference(emUso).toList();
+    if (sai.isEmpty) return;
+    for (final s in _subidos.values) {
+      s.removeAll(sai);
+    }
+    try {
+      await repo.apagarArquivos(sai);
+    } catch (_) {}
+  }
+
+  /// Mockup abandonado sem salvar: apaga os arquivos que subiram para ele.
+  void descartarMockup(String id) => unawaited(_apagarSemUso({...?_subidos[id]}));
+
+  void _excluirMockup(String id) {
+    final paths = {..._arquivosDe(mockup(id)), ...?_subidos[id]};
+    _aplicarLocal(Col.mockups, id, null);
+    repo.apagar(Col.mockups, id).then((_) => _apagarSemUso(paths), onError: (Object e) => toast('Não foi possível apagar agora. $e'));
+  }
+
+  // ---------- orçamento
+  FinCtx get _finCtx => FinCtx(estado, finDespesas, finVendas, finCustos, finParams);
+
+  /// Preço, custo, lucro e avisos do mockup, com as contas da aba Financeiro.
+  Orcamento orcamentoDe(Mockup m, {double? precoUnit}) => orcar(_finCtx, m, precoUnit: precoUnit);
+
+  /// Salva o pedido (status 'orcamento', sem preço) e o mockup (com o preço combinado), com o mesmo id.
+  /// Espera o banco confirmar. null = não salvou, e o motivo já apareceu na tela.
   Future<Pedido?> salvarOrcamento(Mockup m, {required String cliente, String? clienteId, String? prazo, double? precoUnit, Uint8List? previewJpg}) async {
     if (!socio) return null;
     if (m.pecas == 0) {
@@ -492,28 +535,68 @@ class AppState extends ChangeNotifier {
       toast('O orçamento ${antigo.codigo} já foi respondido e não muda mais.');
       return null;
     }
-    final mk = m.copy()..precoUnit = precoUnit ?? m.precoUnit;
-    if (previewJpg != null) mk.previewPath = await repo.subirArquivo('${m.id}/${uid('previa')}.jpg', previewJpg, contentType: 'image/jpeg');
-    final p = pedidoDoMockup(mk,
-        codigo: antigo?.codigo ?? proxCodigo(), cliente: cliente, clienteId: clienteId, prazo: prazo, obs: antigo?.obs ?? '', criadoEm: antigo?.criadoEm ?? agoraMs());
-    put(Col.pedidos, p);
-    put(Col.mockups, mk);
+    final mk = m.copy()..precoUnit = r2(orcamentoDe(m, precoUnit: precoUnit).precoUnit);
+    // o que pode sobrar; tirado agora, para não pegar um logo que a pessoa trate enquanto salva
+    final velhos = {..._arquivosDe(mockup(m.id)), ...?_subidos[m.id]};
+    final Pedido p;
+    try {
+      if (previewJpg != null) mk.previewPath = await _subir(m.id, 'previa', 'jpg', previewJpg);
+      final atual = ped(m.id);
+      if (atual != null && atual.status != 'orcamento') throw 'o orçamento foi respondido enquanto salvava.';
+      p = pedidoDoMockup(mk,
+          codigo: atual?.codigo ?? proxCodigo(), cliente: cliente, clienteId: clienteId, prazo: prazo, obs: atual?.obs ?? '', criadoEm: atual?.criadoEm ?? agoraMs());
+      // o mockup primeiro: pedido sem mockup ficaria sem preço
+      for (final (c, d) in <(String, Doc)>[(Col.mockups, mk), (Col.pedidos, p)]) {
+        await repo.salvar(c, d.id, d.toJson());
+        _aplicarLocal(c, d.id, d.toJson());
+      }
+    } catch (e) {
+      toast('Não foi possível salvar o orçamento agora. $e');
+      return null;
+    }
+    unawaited(_apagarSemUso(velhos));
     toast('Orçamento ${p.codigo} salvo.');
     return p;
   }
 
-  void aprovarOrcamento(String id) => _responderOrcamento(id, 'novo'); // SIMULADO: falta criar a FinVenda (fase 3)
-  void recusarOrcamento(String id) => _responderOrcamento(id, 'cancelado');
+  /// Vira pedido 'novo' e cria a venda com o preço do orçamento. false = nada mudou (já respondido, por exemplo).
+  bool aprovarOrcamento(String id) {
+    final p = ped(id), m = mockup(id);
+    if (!socio || p == null || p.status != 'orcamento') return false;
+    if (m == null || !carregado.contains(Col.finVendas)) {
+      toast('Os dados do orçamento ${p.codigo} ainda não carregaram. Tente de novo.');
+      return false;
+    }
+    final preco = orcamentoDe(m).precoUnit;
+    if (preco <= 0) {
+      toast('Defina o preço do orçamento ${p.codigo} antes de aprovar.');
+      return false;
+    }
+    if (!finVendas.any((v) => v.id == id)) put(Col.finVendas, FinVenda(id: id, precoUnit: preco));
+    put(Col.pedidos, p.copy()..status = 'novo');
+    toast('Orçamento ${p.codigo} aprovado. Toque em Programar automaticamente para encaixar na agenda.');
+    return true;
+  }
 
-  void _responderOrcamento(String id, String status) {
+  void recusarOrcamento(String id) {
     final p = ped(id);
     if (!socio || p == null || p.status != 'orcamento') return;
-    put(Col.pedidos, p.copy()..status = status);
-    toast('Orçamento ${p.codigo} ${status == 'novo' ? 'aprovado' : 'recusado'}.');
+    put(Col.pedidos, p.copy()..status = 'cancelado');
+    toast('Orçamento ${p.codigo} recusado.');
+  }
+
+  /// Orçamento recusado = cancelado, com mockup e sem venda (com venda, já tinha sido aprovado).
+  bool orcamentoRecusado(Pedido p) => p.status == 'cancelado' && mockup(p.id) != null && !finVendas.any((v) => v.id == p.id);
+
+  void reabrirOrcamento(String id) {
+    final p = ped(id);
+    if (!socio || p == null || !orcamentoRecusado(p)) return;
+    put(Col.pedidos, p.copy()..status = 'orcamento');
+    toast('Orçamento ${p.codigo} reaberto.');
   }
 
   Future<void> sair() => repo.sair();
 }
 
 /// Cópia pequena em PNG, sem tratar. Fora da classe para o compute().
-Uint8List? _reduzirParaPrevia(Uint8List b) => tratarBytes((bytes: b, fundoRemovido: false, tolerancia: 0, limpezaBordaPx: 0, maxPx: AppState.kMaxPxPrevia))?.png;
+Uint8List? _reduzirParaPrevia(Uint8List b) => tratarBytes((bytes: b, fundoRemovido: false, tolerancia: 0, limpezaBordaPx: 0, toques: const [], maxPx: AppState.kMaxPxPrevia))?.png;

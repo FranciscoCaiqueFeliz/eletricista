@@ -2,6 +2,7 @@
 // Coordenadas em cm a partir do canto superior esquerdo da camiseta M (52 x 72): x para a direita, y para baixo.
 import 'dart:math';
 
+import 'documentos.dart';
 import 'financeiro_calc.dart';
 import 'models.dart';
 import 'util.dart';
@@ -31,6 +32,10 @@ const kCoresCamiseta = [
 CorCamiseta corCamiseta(String id) => kCoresCamiseta.firstWhere((c) => c.id == id, orElse: () => kCoresCamiseta.first);
 
 const kTamanhos = ['PP', 'P', 'M', 'G', 'GG', 'XG'];
+
+/// Maior largura de logo que cabe bem em cada tamanho. Valores aproximados, a confirmar com o Francisco
+/// medindo as camisetas de verdade.
+const kLarguraMaxLogoCm = {'PP': 24.0, 'P': 26.0, 'M': 30.0, 'G': 30.0, 'GG': 30.0, 'XG': 30.0};
 const kCamisetaLarguraCm = 52.0, kCamisetaAlturaCm = 72.0; // M
 
 class AreaImpressao {
@@ -73,6 +78,9 @@ NivelDpi nivelDpi(double dpi) => dpi.round() >= 300 ? NivelDpi.bom : dpi.round()
 double larguraMaximaCm(int pxLargura, {double dpi = 300}) => pxLargura / dpi * 2.54;
 
 // ---------------------------------------------------------------- logo
+/// Ponto tocado para apagar, em fração da imagem (0 a 1): x da esquerda, y do topo.
+typedef ToqueLogo = ({double x, double y});
+
 class LogoMockup {
   Face face;
   String? origemPath, tratadoPath; // arquivo enviado e PNG tratado (Repo.baixarArquivo)
@@ -81,6 +89,7 @@ class LogoMockup {
   double tolerancia; // 0 a 40 (%)
   int limpezaBordaPx; // 0 a 3 (0 = desligada)
   bool bordaClara; // o logo tem contorno claro: limpar a borda pode apagá-lo (preenchido por tratarLogo)
+  List<ToqueLogo> toques; // pedaços de fundo cercados que a pessoa tocou para apagar, na ordem (desfazer = tirar o último)
   double xCm, yCm, larguraCm, alturaCm; // x,y = canto superior esquerdo
   LogoMockup({
     required this.face,
@@ -92,11 +101,12 @@ class LogoMockup {
     this.tolerancia = 12,
     this.limpezaBordaPx = 1,
     this.bordaClara = false,
+    List<ToqueLogo>? toques,
     this.xCm = 0,
     this.yCm = 0,
     this.larguraCm = 0,
     this.alturaCm = 0,
-  });
+  }) : toques = toques ?? [];
   double get dpi => dpiDe(pxLargura, larguraCm);
 
   /// Altura ÷ largura do arquivo (ou do tamanho atual, sem os pixels).
@@ -112,6 +122,7 @@ class LogoMockup {
         tolerancia: toD(j['tolerancia'], 12).clamp(0, 40).toDouble(),
         limpezaBordaPx: toI(j['limpezaBordaPx'], 1).clamp(0, 3),
         bordaClara: toB(j['bordaClara']),
+        toques: [for (final t in toListMap(j['toques'])) (x: toD(t['x']).clamp(0, 1).toDouble(), y: toD(t['y']).clamp(0, 1).toDouble())],
         xCm: toD(j['xCm']),
         yCm: toD(j['yCm']),
         larguraCm: toD(j['larguraCm']),
@@ -127,6 +138,7 @@ class LogoMockup {
         'tolerancia': tolerancia,
         'limpezaBordaPx': limpezaBordaPx,
         'bordaClara': bordaClara,
+        'toques': [for (final t in toques) {'x': t.x, 'y': t.y}],
         'xCm': xCm,
         'yCm': yCm,
         'larguraCm': larguraCm,
@@ -252,23 +264,85 @@ Pedido pedidoDoMockup(Mockup m,
       criadoEm: criadoEm,
     );
 
-/// SIMULADO: valores fixos. Na fase 3 usa demanda(), calcular(), faixaMercado() e duracaoEtapa().
+/// Orçamento com as mesmas contas da aba Financeiro: é o que linhasPedidos() mostra depois de aprovar.
+/// Preço: [precoUnit], senão o do mockup, senão o sugerido (0 conta como "sem preço").
 Orcamento orcar(FinCtx f, Mockup m, {double? precoUnit}) {
-  const sugerido = 45.0, custo = 24.0, minimo = 35.0, maximo = 60.0; // SIMULADO
-  final n = m.pecas, preco = precoUnit ?? (m.precoUnit > 0 ? m.precoUnit : sugerido);
+  final p = pedidoDoMockup(m, codigo: '', criadoEm: 0), n = p.pecas;
+  final (mn, mx) = faixaMercado(f.pr, n);
+  if (n <= 0) {
+    return Orcamento(pecas: 0, metrosFilme: 0, minutosImpressao: 0, minutosTotal: 0, custoTotal: 0, precoSugeridoUnit: 0, precoUnit: max(0, precoUnit ?? m.precoUnit), total: 0,
+        mercadoMin: mn, mercadoMax: mx, lucro: 0, foraDaFaixa: false, avisos: ['Escolha a quantidade de peças.', ..._avisosLogo(m)]);
+  }
+  final c = calcular(f, p), sugerido = r2(c.precoUnit);
+  final preco = (precoUnit ?? 0) > 0 ? precoUnit! : m.precoUnit > 0 ? m.precoUnit : sugerido;
+  final total = preco * n, r = comPreco(c, total, f.pr, cartaoDe(null)); // venda nova: conta a taxa do cartão, como no Financeiro
+  final fora = preco < mn || preco > mx;
   return Orcamento(
     pecas: n,
-    metrosFilme: 4.8, // SIMULADO
-    minutosImpressao: 90, // SIMULADO
-    minutosTotal: 240, // SIMULADO
-    custoTotal: custo * n,
+    metrosFilme: c.metros,
+    minutosImpressao: c.minImp,
+    minutosTotal: c.minTotal,
+    custoTotal: r.custoTotal,
     precoSugeridoUnit: sugerido,
     precoUnit: preco,
-    total: preco * n,
-    mercadoMin: minimo,
-    mercadoMax: maximo,
-    lucro: (preco - custo) * n,
-    foraDaFaixa: preco < minimo || preco > maximo,
-    avisos: const ['Valores simulados: a conta real entra na fase 3.'], // SIMULADO
+    total: total,
+    mercadoMin: mn,
+    mercadoMax: mx,
+    lucro: r.lucro,
+    foraDaFaixa: fora,
+    avisos: [
+      if (preco <= 0) 'Defina o preço por peça.',
+      if (preco > 0 && r.lucro < 0) 'Preço abaixo do custo: prejuízo de ${brl(-r.lucro)}.',
+      if (preco > 0 && fora) 'Preço ${preco < mn ? 'abaixo' : 'acima'} da faixa de mercado (${brl(mn)} a ${brl(mx)}).',
+      ..._avisosLogo(m),
+      for (final it in c.semCusto) '${it.nome} está sem custo cadastrado.',
+    ],
   );
 }
+
+List<String> _avisosLogo(Mockup m) {
+  final out = <String>[if (m.logos.isEmpty) 'Nenhum logo na camiseta.'];
+  for (final l in m.logos) {
+    final onde = l.face == Face.frente ? 'da frente' : 'das costas';
+    final apertado = [for (final t in kTamanhos) if ((m.grade[t] ?? 0) > 0 && l.larguraCm > kLarguraMaxLogoCm[t]! + 1e-6) t];
+    if (apertado.isNotEmpty) out.add('Logo $onde (${nf(l.larguraCm, 1)} cm) pode não caber em ${_lista(apertado)}.');
+    if (l.pxLargura > 0 && l.larguraCm > 0 && nivelDpi(l.dpi) == NivelDpi.baixo) {
+      out.add('Logo $onde com ${l.dpi.round()} DPI: pode sair borrado. Reduza para até ${nf((larguraMaximaCm(l.pxLargura, dpi: 150) * 10).floor() / 10, 1)} cm ou peça um arquivo maior.');
+    }
+  }
+  return out;
+}
+
+/// "a", "a e b", "a, b e c".
+String _lista(List<String> l) => l.length < 2 ? l.join() : '${l.sublist(0, l.length - 1).join(', ')} e ${l.last}';
+
+// ---------------------------------------------------------------- WhatsApp
+/// Texto do orçamento para o cliente (sem custo, lucro nem termos internos). [prazo] e [validade] em YYYY-MM-DD.
+String textoWhatsApp(Mockup m, Orcamento o, {String cliente = '', String codigo = '', String? prazo, String? validade}) {
+  String? data(String? s) {
+    final t = parseYmd(s);
+    return t == null ? null : '${dm(t)}/${dt(t).year}';
+  }
+
+  final n = o.pecas, nome = cliente.trim(), d1 = data(prazo), d2 = data(validade);
+  final grade = [for (final t in kTamanhos) if ((m.grade[t] ?? 0) > 0) '${m.grade[t]} $t'];
+  return [
+    'Olá${nome.isEmpty ? '' : ', $nome'}! Segue o orçamento${codigo.isEmpty ? '' : ' $codigo'}:',
+    '',
+    '$n ${n == 1 ? 'camiseta' : 'camisetas'}, cor ${corCamiseta(m.corId).nome.toLowerCase()}',
+    if (grade.isNotEmpty) 'Tamanhos: ${_lista(grade)}',
+    for (final l in m.logos) 'Estampa ${l.face == Face.frente ? 'na frente' : 'nas costas'}: ${nf(l.larguraCm, 1)} x ${nf(l.alturaCm, 1)} cm',
+    if (m.clienteTrazPeca) 'Camisetas fornecidas por você',
+    '',
+    'Preço por peça: ${brl(o.precoUnit)}',
+    '*Total: ${brl(o.total)}*',
+    if (d1 != null) 'Prazo de entrega: $d1',
+    if (d2 != null) 'Orçamento válido até $d2',
+    '',
+    'Podemos produzir?',
+  ].join('\n');
+}
+
+/// Link do WhatsApp com o texto pronto. Telefone vazio ou incompleto: abre para escolher o contato.
+String linkWhatsApp(String? telefone, String texto) =>
+    'https://wa.me/${numWhats(digitos(telefone).replaceFirst(RegExp(r'^0+'), ''), null)}?text=${Uri.encodeComponent(texto)}';

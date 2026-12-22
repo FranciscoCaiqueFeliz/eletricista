@@ -62,6 +62,7 @@ abstract class Repo {
 
   /// null = arquivo não existe.
   Future<Uint8List?> baixarArquivo(String path);
+  Future<void> apagarArquivos(List<String> paths);
 }
 
 // ---------------------------------------------------------------- Supabase
@@ -158,6 +159,11 @@ class SupabaseRepo implements Repo {
       if (e.statusCode == '404' || e.error == 'not_found' || e.message.toLowerCase().contains('not found')) return null;
       rethrow;
     }
+  }
+
+  @override
+  Future<void> apagarArquivos(List<String> paths) async {
+    if (paths.isNotEmpty) await sb.storage.from(_bucket).remove(paths);
   }
 }
 
@@ -263,6 +269,14 @@ class LocalRepo implements Repo {
       return t == null ? null : _arquivos[path] = base64Decode(t);
     } catch (_) {
       return null;
+    }
+  }
+
+  @override
+  Future<void> apagarArquivos(List<String> paths) async {
+    for (final p in paths) {
+      _arquivos.remove(p);
+      await _esquecer(p);
     }
   }
 }

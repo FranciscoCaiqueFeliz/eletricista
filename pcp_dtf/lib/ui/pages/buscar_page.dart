@@ -26,7 +26,9 @@ class _BuscarPageState extends State<BuscarPage> {
     final s = AppScope.of(context);
     final t = semAcento(q.trim());
     final termos = t.split(RegExp(r'\s+')).where((x) => x.isNotEmpty).toList();
-    final ls = s.pedidos.where((p) {
+    // orçamento ainda não é produção: só os sócios veem
+    final pedidos = s.socio ? s.pedidos : s.pedidos.where((p) => p.status != 'orcamento').toList();
+    final ls = pedidos.where((p) {
       if (status == 'abertos' && !p.ativo) return false;
       if (status != 'todos' && status != 'abertos' && p.status != status) return false;
       if (termos.isEmpty) return true;
@@ -45,7 +47,7 @@ class _BuscarPageState extends State<BuscarPage> {
       ..sort((a, b) => b.criadoEm.compareTo(a.criadoEm));
     final ctx = s.contexto();
     return Pagina(children: [
-      Cabecalho('Buscar produções', sub: Text('${s.pedidos.length} pedidos no histórico')),
+      Cabecalho('Buscar produções', sub: Text('${pedidos.length} pedidos no histórico')),
       TextField(
         autofocus: telaLarga(context),
         decoration: const InputDecoration(labelText: 'Buscar', hintText: 'Código, cliente, descrição, local da estampa…', prefixIcon: Icon(Icons.search)),
@@ -54,7 +56,7 @@ class _BuscarPageState extends State<BuscarPage> {
       const SizedBox(height: 10),
       Segmentos<String>(
         valor: status,
-        opcoes: [('todos', 'Todos'), ('abertos', 'Em aberto'), for (final e in kStatusPedido.entries) (e.key, e.value)],
+        opcoes: [('todos', 'Todos'), ('abertos', 'Em aberto'), for (final e in kStatusPedido.entries) if (s.socio || e.key != 'orcamento') (e.key, e.value)],
         onChanged: (v) => setState(() => status = v),
       ),
       const SizedBox(height: 12),
@@ -83,6 +85,7 @@ String _situacao(AppState s, Pedido p) {
   final feitas = ops.where((o) => o.status == 'concluida').length;
   if (p.status == 'concluido') return 'Pronto em ${dmhm(p.concluidoEm)} · prazo ${dmYmd(p.prazo)}';
   if (p.status == 'cancelado') return 'Cancelado';
+  if (p.status == 'orcamento') return 'Orçamento, aguardando aprovação · prazo ${dmYmd(p.prazo)}';
   if (ops.isEmpty) return 'Sem programação · prazo ${dmYmd(p.prazo)}';
   final atual = ops.where((o) => o.status != 'concluida').firstOrNull;
   return '$feitas de ${ops.length} etapas feitas · agora: ${s.etp(atual?.etapaId)?.nome ?? '—'} · fim previsto ${dmhm(s.contexto().fim[p.id])} · prazo ${dmYmd(p.prazo)}';
@@ -106,7 +109,7 @@ Future<void> abrirFicha(BuildContext context, AppState s, String id) => abrirPai
               abrirPedido(context, st, p.id);
             },
             icon: const Icon(Icons.edit),
-            label: const Text('Editar pedido'),
+            label: Text(p.status == 'orcamento' ? 'Abrir no Mockup' : 'Editar pedido'),
           ),
       ], children: [
         Wrap(spacing: 8, runSpacing: 6, children: [
@@ -126,7 +129,7 @@ Future<void> abrirFicha(BuildContext context, AppState s, String id) => abrirPai
           if (p.obs.isNotEmpty) Text('Obs.: ${p.obs}'),
         ]),
         Grupo('Etapas', children: [
-          if (ops.isEmpty) const Text('Ainda não programado.'),
+          if (ops.isEmpty) Text(p.status == 'orcamento' ? 'Só entra na programação depois de aprovado.' : 'Ainda não programado.'),
           for (final o in ops)
             ListTile(
               contentPadding: EdgeInsets.zero,

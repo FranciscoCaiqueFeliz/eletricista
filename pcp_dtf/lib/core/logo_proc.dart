@@ -66,14 +66,6 @@ img.Image removerFundo(img.Image im, {double tolerancia = 12}) {
   }
   if (transp >= total * .25) return _imagem(d, w, h, im);
 
-  final lim = (255 * (1 - tolerancia.clamp(0, 40) / 100)).floor();
-  final fora = Uint8List(n); // 1 = fundo
-  bool fundo(int p) {
-    final i = p * 4;
-    return fora[p] == 0 && (d[i + 3] <= _transp || (d[i] >= lim && d[i + 1] >= lim && d[i + 2] >= lim));
-  }
-
-  // 1) balde por linhas: guarda só um ponto de partida por trecho
   final pilha = <int>[];
   for (var x = 0; x < w; x++) {
     pilha
@@ -85,6 +77,40 @@ img.Image removerFundo(img.Image im, {double tolerancia = 12}) {
       ..add(y * w)
       ..add(y * w + w - 1);
   }
+  _apagarArea(d, w, h, pilha, (255, 255, 255), tolerancia, transparente: true);
+  return _imagem(d, w, h, im);
+}
+
+/// Apaga o pedaço contíguo da cor de cada ponto tocado (fração 0 a 1 da imagem), com o mesmo cuidado de borda.
+/// Para o fundo cercado pelo desenho. Toque em ponto já transparente não faz nada.
+img.Image apagarToques(img.Image im, List<({double x, double y})> toques, {double tolerancia = 12}) {
+  if (toques.isEmpty) return im;
+  final w = im.width, h = im.height, d = _rgba(im);
+  for (final t in toques) {
+    final p = (t.y * h).floor().clamp(0, h - 1) * w + (t.x * w).floor().clamp(0, w - 1), i = p * 4;
+    if (d[i + 3] > _transp) _apagarArea(d, w, h, [p], (d[i], d[i + 1], d[i + 2]), tolerancia);
+  }
+  return _imagem(d, w, h, im);
+}
+
+/// Balde de tinta a partir de [pilha], na cor [fundoRgb] com [tolerancia] (%), e acabamento da borda. Muda [d].
+/// [transparente]: atravessa também o que já é transparente.
+void _apagarArea(Uint8List d, int w, int h, List<int> pilha, (int, int, int) fundoRgb, double tolerancia, {bool transparente = false}) {
+  final (fr, fg, fb) = fundoRgb;
+  final n = w * h, lim = 255 - (255 * (1 - tolerancia.clamp(0, 40) / 100)).floor();
+  final fora = Uint8List(n); // 1 = já era transparente, 2 = apagado agora
+  if (!transparente) {
+    for (var p = 0; p < n; p++) {
+      if (d[p * 4 + 3] <= _transp) fora[p] = 1;
+    }
+  }
+  bool fundo(int p) {
+    final i = p * 4;
+    return fora[p] == 0 && (d[i + 3] <= _transp || ((d[i] - fr).abs() <= lim && (d[i + 1] - fg).abs() <= lim && (d[i + 2] - fb).abs() <= lim));
+  }
+
+  // 1) balde por linhas: guarda só um ponto de partida por trecho
+  var topo = h, base = -1;
   while (pilha.isNotEmpty) {
     final p = pilha.removeLast();
     if (!fundo(p)) continue;
@@ -96,7 +122,9 @@ img.Image removerFundo(img.Image im, {double tolerancia = 12}) {
     while (b < fim && fundo(b)) {
       b++;
     }
-    fora.fillRange(a, b, 1);
+    fora.fillRange(a, b, 2);
+    topo = min(topo, p ~/ w);
+    base = max(base, p ~/ w);
     for (final dy in [-w, w]) {
       if (a + dy < 0 || a + dy >= n) continue;
       var dentro = false;
@@ -118,23 +146,25 @@ img.Image removerFundo(img.Image im, {double tolerancia = 12}) {
     }
   }
 
-  bool encosta(int p, Uint8List m) {
+  bool encosta(int p) {
     final x = p % w, e = x > 0, dir = x < w - 1;
-    if ((e && m[p - 1] != 0) || (dir && m[p + 1] != 0)) return true;
-    if (p >= w && (m[p - w] != 0 || (e && m[p - w - 1] != 0) || (dir && m[p - w + 1] != 0))) return true;
-    return p < n - w && (m[p + w] != 0 || (e && m[p + w - 1] != 0) || (dir && m[p + w + 1] != 0));
+    if ((e && fora[p - 1] == 2) || (dir && fora[p + 1] == 2)) return true;
+    if (p >= w && (fora[p - w] == 2 || (e && fora[p - w - 1] == 2) || (dir && fora[p - w + 1] == 2))) return true;
+    return p < n - w && (fora[p + w] == 2 || (e && fora[p + w - 1] == 2) || (dir && fora[p + w + 1] == 2));
   }
 
   // 2) chuvisco do JPG: ilhas pequenas e claras (ou quase transparentes) soltas no meio do fundo
-  bool quaseBranco(int p) {
-    final i = p * 4, mn = min(d[i], min(d[i + 1], d[i + 2])), mx = max(d[i], max(d[i + 1], d[i + 2]));
-    return d[i + 3] < 128 || (mn >= 128 && mx - mn <= 90); // o JPG tinge o branco perto de cor forte
+  bool quaseFundo(int p) {
+    final i = p * 4, r = fr - d[i], g = fg - d[i + 1], b = fb - d[i + 2];
+    final mx = max(r, max(g, b)), mn = min(r, min(g, b));
+    return d[i + 3] < 128 || (mx <= 127 && mn >= -127 && mx - mn <= 90); // o JPG tinge o fundo perto de cor forte
   }
 
-  // branco tingido: o JPG espalha a cor forte por até 8 px (um bloco) em volta dela, e a tolerância não pega
+  // fundo tingido: o JPG espalha a cor forte por até 8 px (um bloco) em volta dela, e a tolerância não pega
   bool tingido(int p) {
     final i = p * 4, r = d[i], g = d[i + 1], b = d[i + 2];
-    if (min(r, min(g, b)) < 160 || 299 * r + 587 * g + 114 * b < 225000) return false;
+    final dr = fr - r, dg = fg - g, db = fb - b;
+    if (max(dr.abs(), max(dg.abs(), db.abs())) > 95 || (299 * dr + 587 * dg + 114 * db).abs() > 30000) return false;
     var iguais = 0;
     for (final q in perto(p, 3)) {
       final j = q * 4;
@@ -142,21 +172,21 @@ img.Image removerFundo(img.Image im, {double tolerancia = 12}) {
     }
     for (final q in perto(p, 6)) {
       final j = q * 4;
-      if (d[j + 3] > _transp && min(d[j], min(d[j + 1], d[j + 2])) < 120) return true;
+      if (d[j + 3] > _transp && max((fr - d[j]).abs(), max((fg - d[j + 1]).abs(), (fb - d[j + 2]).abs())) > 135) return true;
     }
     return false;
   }
 
   var beira = <int>[
-    for (var p = 0; p < n; p++)
-      if (fora[p] == 0 && encosta(p, fora)) p
+    for (var p = max(0, topo - 1) * w; p < min(h, base + 2) * w; p++)
+      if (fora[p] == 0 && encosta(p)) p
   ];
   for (var k = 0; k < 8; k++) {
     final sai = beira.where(tingido).toList();
     if (sai.isEmpty) break;
     final prox = {...beira}..removeAll(sai);
     for (final p in sai) {
-      fora[p] = 1;
+      fora[p] = 2;
     }
     for (final p in sai) {
       for (final q in perto(p)) {
@@ -167,13 +197,13 @@ img.Image removerFundo(img.Image im, {double tolerancia = 12}) {
   }
   void tirarIlhas(List<int> ps) {
     for (final p in ps) {
-      if (fora[p] != 0 || !quaseBranco(p)) continue;
+      if (fora[p] != 0 || !quaseFundo(p)) continue;
       final ilha = <int>[p];
       var solta = true;
       for (var k = 0; solta && k < ilha.length; k++) {
         for (final q in perto(ilha[k])) {
           if (fora[q] != 0 || ilha.contains(q)) continue;
-          if (ilha.length >= 24 || !quaseBranco(q)) {
+          if (ilha.length >= 24 || !quaseFundo(q)) {
             solta = false;
             break;
           }
@@ -182,7 +212,7 @@ img.Image removerFundo(img.Image im, {double tolerancia = 12}) {
       }
       if (solta) {
         for (final q in ilha) {
-          fora[q] = 1;
+          fora[q] = 2;
         }
       }
     }
@@ -190,34 +220,41 @@ img.Image removerFundo(img.Image im, {double tolerancia = 12}) {
 
   tirarIlhas(beira);
 
-  // 3) serrilhado: os 2 px junto ao fundo que são mistura de branco com a cor do logo ao lado
+  // 3) serrilhado: os 2 px junto ao fundo que são mistura do fundo com a cor do logo ao lado
   final faixa = <int>[
     for (final p in beira)
       if (fora[p] == 0) p
   ];
-  final naFaixa = {...faixa};
+  final naFaixa = {...faixa}, primeira = {...faixa};
   for (final p in faixa.toList()) {
     for (final q in perto(p)) {
       if (fora[q] == 0 && naFaixa.add(q)) faixa.add(q);
     }
   }
+  int forcaDe(int p) {
+    final i = p * 4, r = fr - d[i], g = fg - d[i + 1], b = fb - d[i + 2];
+    return r * r + g * g + b * b;
+  }
+
   final trocas = <(int, int, int)>[]; // (pixel, pixel com a cor cheia, alfa); lê tudo antes de gravar
   for (final p in faixa) {
-    final i = p * 4, r = 255 - d[i], g = 255 - d[i + 1], b = 255 - d[i + 2];
+    final i = p * 4, r = fr - d[i], g = fg - d[i + 1], b = fb - d[i + 2];
+    // mais fraco que o de fora = já é o outro lado de um contorno fino
+    if (!primeira.contains(p) && perto(p).any((q) => primeira.contains(q) && forcaDe(q) > forcaDe(p) * 3 + 900)) continue;
     var melhor = -1, forca = 60 * 60, iguais = 0;
     var alfa = 1.0;
     var forte = false; // tem cor cheia por perto
-    final palido = r <= 95 && g <= 95 && b <= 95;
+    final palido = r.abs() <= 95 && g.abs() <= 95 && b.abs() <= 95;
     for (final q in perto(p, 3)) {
       if (fora[q] != 0) continue;
-      final j = q * 4, r2 = 255 - d[j], g2 = 255 - d[j + 1], b2 = 255 - d[j + 2];
+      final j = q * 4, r2 = fr - d[j], g2 = fg - d[j + 1], b2 = fb - d[j + 2];
       if ((r2 - r).abs() + (g2 - g).abs() + (b2 - b).abs() <= 24) iguais++;
       final f = r2 * r2 + g2 * g2 + b2 * b2;
       if (f > 120 * 120) forte = true;
       if (f <= forca) continue;
       final t = (r * r2 + g * g2 + b * b2) / f;
       final er = r - t * r2, eg = g - t * g2, eb = b - t * b2;
-      if (er * er + eg * eg + eb * eb > 55 * 55) continue; // outra cor, não é mistura desta com branco
+      if (er * er + eg * eg + eb * eb > 55 * 55) continue; // outra cor, não é mistura desta com o fundo
       melhor = q;
       forca = f;
       alfa = t;
@@ -225,7 +262,7 @@ img.Image removerFundo(img.Image im, {double tolerancia = 12}) {
     // muitos vizinhos iguais = área chapada de cor clara do próprio logo
     if (iguais > 13) continue;
     if (melhor < 0 && palido && forte) {
-      trocas.add((p, p, 0)); // branco tingido pelo JPG com outra cor
+      trocas.add((p, p, 0)); // fundo tingido pelo JPG com outra cor
       continue;
     }
     if (melhor < 0 || alfa >= .92) continue;
@@ -238,13 +275,12 @@ img.Image removerFundo(img.Image im, {double tolerancia = 12}) {
     d[i + 1] = cores[k].$2;
     d[i + 2] = cores[k].$3;
     d[i + 3] = min(d[i + 3], trocas[k].$3);
-    if (trocas[k].$3 == 0) fora[trocas[k].$1] = 1;
+    if (trocas[k].$3 == 0) fora[trocas[k].$1] = 2;
   }
   tirarIlhas(faixa); // o que ficou solto depois de limpar a beira
   for (var p = 0; p < n; p++) {
-    if (fora[p] != 0) d.fillRange(p * 4, p * 4 + 4, 0);
+    if (fora[p] == 2) d.fillRange(p * 4, p * 4 + 4, 0);
   }
-  return _imagem(d, w, h, im);
 }
 
 /// Chama [f] para cada pixel visível que encosta (8 vizinhos) em um com alfa até [lim].
@@ -355,10 +391,10 @@ img.Image? abrirLogo(Uint8List b) => _abrir(b)?.$1;
   }
 }
 
-typedef TratoLogo = ({Uint8List bytes, bool fundoRemovido, double tolerancia, int limpezaBordaPx, int? maxPx});
+typedef TratoLogo = ({Uint8List bytes, bool fundoRemovido, double tolerancia, int limpezaBordaPx, List<({double x, double y})> toques, int? maxPx});
 typedef LogoTratado = ({Uint8List png, int largura, int altura, bool bordaClara, bool origemPng});
 
-/// Abre, reduz (se [TratoLogo.maxPx]), tira o fundo, limpa a borda e grava em PNG. Com "manter fundo" só troca o formato.
+/// Abre, reduz (se [TratoLogo.maxPx]), tira o fundo, aplica os toques, limpa a borda e grava em PNG. Com "manter fundo" só troca o formato.
 /// null = não é PNG nem JPG válido.
 LogoTratado? tratarBytes(TratoLogo t) {
   final a = _abrir(t.bytes);
@@ -368,7 +404,7 @@ LogoTratado? tratarBytes(TratoLogo t) {
   var im = t.maxPx == null ? aberto : reduzirSeMaior(aberto, t.maxPx!);
   var clara = false;
   if (t.fundoRemovido) {
-    im = removerFundo(im, tolerancia: t.tolerancia);
+    im = apagarToques(removerFundo(im, tolerancia: t.tolerancia), t.toques, tolerancia: t.tolerancia);
     clara = temBordaClara(im);
     im = limparBorda(im, t.limpezaBordaPx);
   } else if (png && !girada && identical(im, aberto)) {
