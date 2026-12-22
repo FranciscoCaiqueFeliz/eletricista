@@ -80,6 +80,7 @@ class LogoMockup {
   bool fundoRemovido; // false = chave "Manter fundo"
   double tolerancia; // 0 a 40 (%)
   int limpezaBordaPx; // 0 a 3 (0 = desligada)
+  bool bordaClara; // o logo tem contorno claro: limpar a borda pode apagá-lo (preenchido por tratarLogo)
   double xCm, yCm, larguraCm, alturaCm; // x,y = canto superior esquerdo
   LogoMockup({
     required this.face,
@@ -90,6 +91,7 @@ class LogoMockup {
     this.fundoRemovido = true,
     this.tolerancia = 12,
     this.limpezaBordaPx = 1,
+    this.bordaClara = false,
     this.xCm = 0,
     this.yCm = 0,
     this.larguraCm = 0,
@@ -109,6 +111,7 @@ class LogoMockup {
         fundoRemovido: toB(j['fundoRemovido'], true),
         tolerancia: toD(j['tolerancia'], 12).clamp(0, 40).toDouble(),
         limpezaBordaPx: toI(j['limpezaBordaPx'], 1).clamp(0, 3),
+        bordaClara: toB(j['bordaClara']),
         xCm: toD(j['xCm']),
         yCm: toD(j['yCm']),
         larguraCm: toD(j['larguraCm']),
@@ -123,6 +126,7 @@ class LogoMockup {
         'fundoRemovido': fundoRemovido,
         'tolerancia': tolerancia,
         'limpezaBordaPx': limpezaBordaPx,
+        'bordaClara': bordaClara,
         'xCm': xCm,
         'yCm': yCm,
         'larguraCm': larguraCm,
@@ -243,6 +247,7 @@ Pedido pedidoDoMockup(Mockup m,
       aplicacoes: [for (final l in m.logos) Aplicacao(kNomeFace[l.face]!, r1(l.larguraCm), r1(l.alturaCm))],
       prazo: prazo,
       status: 'orcamento',
+      clienteTrazPeca: m.clienteTrazPeca,
       obs: obs,
       criadoEm: criadoEm,
     );

@@ -28,12 +28,18 @@ class FilmeDtf extends StatelessWidget {
 
   /// Malha escura por baixo: troca a tinta das marcas para continuarem legíveis.
   final bool escura;
-  const FilmeDtf({super.key, required this.larguraCm, required this.alturaCm, required this.escura});
+
+  /// Sem logo na face, o filme mostra o próprio tamanho; com logo, quem aparece é o tamanho do logo.
+  final bool mostrarTamanho;
+
+  /// Força do reflexo em malha clara: só a branca aguenta o brilho cheio.
+  final double reflexo;
+  const FilmeDtf({super.key, required this.larguraCm, required this.alturaCm, required this.escura, this.mostrarTamanho = true, this.reflexo = 1});
 
   @override
   Widget build(BuildContext context) => Semantics(
         label: 'Área de impressão, ${nf(larguraCm)} por ${nf(alturaCm)} centímetros',
-        child: RepaintBoundary(child: CustomPaint(painter: _FilmePainter(larguraCm, alturaCm, escura), size: Size.infinite)),
+        child: RepaintBoundary(child: CustomPaint(painter: _FilmePainter(larguraCm, alturaCm, escura, mostrarTamanho, reflexo), size: Size.infinite)),
       );
 }
 
@@ -41,11 +47,12 @@ const kMargemFilmeCm = .8;
 
 class _FilmePainter extends CustomPainter {
   final double larguraCm, alturaCm;
-  final bool escura;
-  const _FilmePainter(this.larguraCm, this.alturaCm, this.escura);
+  final bool escura, mostrarTamanho;
+  final double reflexo;
+  const _FilmePainter(this.larguraCm, this.alturaCm, this.escura, this.mostrarTamanho, this.reflexo);
 
   @override
-  bool shouldRepaint(_FilmePainter o) => o.larguraCm != larguraCm || o.alturaCm != alturaCm || o.escura != escura;
+  bool shouldRepaint(_FilmePainter o) => o.larguraCm != larguraCm || o.alturaCm != alturaCm || o.escura != escura || o.mostrarTamanho != mostrarTamanho || o.reflexo != reflexo;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -58,21 +65,27 @@ class _FilmePainter extends CustomPainter {
     _regua(canvas, size, cm, tinta);
     _registro(canvas, area, cm, tinta);
     _tintas(canvas, size, cm, tinta);
-    _tamanho(canvas, size, cm, tinta);
+    if (mostrarTamanho) _tamanho(canvas, size, cm, tinta);
   }
 
   /// PET: quase transparente, com um véu leitoso e reflexos na diagonal.
   void _pet(Canvas canvas, RRect filme, double cm) {
     final r = filme.outerRect;
-    // o filme descola um pouco do tecido
+    // o filme descola um pouco do tecido; a sombra só aparece em volta dele
+    canvas.save();
+    canvas.clipPath(Path()
+      ..fillType = PathFillType.evenOdd
+      ..addRect(r.inflate(3 * cm))
+      ..addRRect(filme));
     canvas.drawRRect(
       filme.shift(Offset(.25 * cm, .45 * cm)),
       Paint()
         ..color = Colors.black.withValues(alpha: escura ? .55 : .30)
-        ..maskFilter = MaskFilter.blur(BlurStyle.outer, .45 * cm),
+        ..maskFilter = MaskFilter.blur(BlurStyle.normal, .45 * cm),
     );
+    canvas.restore();
     canvas.drawRRect(filme, Paint()..color = escura ? Colors.white.withValues(alpha: .055) : Colors.black.withValues(alpha: .075));
-    Color b(double a) => Colors.white.withValues(alpha: escura ? a * .16 : a * .75);
+    Color b(double a) => Colors.white.withValues(alpha: escura ? a * .16 : a * .75 * reflexo);
     canvas.drawRRect(
       filme,
       Paint()
@@ -105,7 +118,7 @@ class _FilmePainter extends CustomPainter {
     for (var i = 1; i < alturaCm; i++) {
       canvas.drawLine(Offset(0, i * cm), Offset(comp(i), i * cm), i % 5 == 0 ? forte : fraco);
       // o número que cairia em cima do tamanho em Anton fica de fora
-      if (i % 10 == 0 && alturaCm - i > 6) _texto(canvas, '$i', Tema.rotulo(corpo, cor: tinta.withValues(alpha: .85)), Offset(comp(i) + 3, i * cm), const Offset(0, -.5));
+      if (i % 10 == 0 && (alturaCm - i > 6 || !mostrarTamanho)) _texto(canvas, '$i', Tema.rotulo(corpo, cor: tinta.withValues(alpha: .85)), Offset(comp(i) + 3, i * cm), const Offset(0, -.5));
     }
   }
 

@@ -23,14 +23,17 @@ const kQuadroCamiseta = Rect.fromLTRB(-15, -4, 67, 76);
 /// Conversão entre centímetros da camiseta e pixels de um quadro de tamanho [tamanho].
 class EscalaCamiseta {
   final Size tamanho;
-  const EscalaCamiseta(this.tamanho);
 
-  double get pxPorCm => math.min(tamanho.width / kQuadroCamiseta.width, tamanho.height / kQuadroCamiseta.height);
+  /// Parte da camiseta que aparece. O padrão é a peça inteira; o editor aproxima no celular.
+  final Rect quadro;
+  const EscalaCamiseta(this.tamanho, {this.quadro = kQuadroCamiseta});
+
+  double get pxPorCm => math.min(tamanho.width / quadro.width, tamanho.height / quadro.height);
 
   /// Onde fica, em px, o ponto (0, 0) da camiseta.
   Offset get origem => Offset(
-        (tamanho.width - kQuadroCamiseta.width * pxPorCm) / 2 - kQuadroCamiseta.left * pxPorCm,
-        (tamanho.height - kQuadroCamiseta.height * pxPorCm) / 2 - kQuadroCamiseta.top * pxPorCm,
+        (tamanho.width - quadro.width * pxPorCm) / 2 - quadro.left * pxPorCm,
+        (tamanho.height - quadro.height * pxPorCm) / 2 - quadro.top * pxPorCm,
       );
 
   Offset paraPx(Offset cm) => origem + cm * pxPorCm;
@@ -59,7 +62,7 @@ abstract class CamisetaBase extends StatelessWidget {
       ? CamisetaFoto(key: key, cor: cor, face: face)
       : CamisetaDesenhada(key: key, cor: cor, face: face);
 
-  String get descricao => 'Camiseta ${cor.nome}, ${face == Face.frente ? 'frente' : 'costas'}';
+  String get descricao => 'Camiseta na cor ${cor.nome.toLowerCase()}, ${face == Face.frente ? 'frente' : 'costas'}';
 }
 
 class CamisetaDesenhada extends CamisetaBase {
@@ -68,7 +71,7 @@ class CamisetaDesenhada extends CamisetaBase {
   Widget build(BuildContext context) => Semantics(
         image: true,
         label: descricao,
-        child: RepaintBoundary(child: CustomPaint(painter: CamisetaPainter(cor: cor, face: face), size: Size.infinite)),
+        child: RepaintBoundary(child: CustomPaint(painter: _CamisetaPronta(CamisetaPainter(cor: cor, face: face), MediaQuery.devicePixelRatioOf(context)), size: Size.infinite)),
       );
 }
 
@@ -94,12 +97,12 @@ class _Forca {
   static const _porCor = {
     'preto': _Forca(.95, .30, .60, .05),
     'branco': _Forca(.52, 0, .20, .05),
-    'cinza-mescla': _Forca(.72, .10, .38, .16),
-    'marinho': _Forca(.90, .30, .50, .09),
-    'vermelho': _Forca(.80, .20, .45, .08),
-    'verde-bandeira': _Forca(.85, .22, .45, .08),
-    'amarelo-ouro': _Forca(.66, .12, .38, .07),
-    'azul-royal': _Forca(.85, .24, .45, .08),
+    'cinza-mescla': _Forca(.60, .10, .38, .16),
+    'marinho': _Forca(.90, .13, .50, .09),
+    'vermelho': _Forca(.70, .08, .45, .08),
+    'verde-bandeira': _Forca(.76, .10, .45, .08),
+    'amarelo-ouro': _Forca(.54, .08, .38, .07),
+    'azul-royal': _Forca(.76, .11, .45, .08),
   };
   static _Forca de(CorCamiseta c) => _porCor[c.id] ?? (c.escura ? const _Forca(.88, .28, .5, .09) : const _Forca(.7, .1, .38, .07));
 }
@@ -660,15 +663,35 @@ ui.Image _malha() {
 }
 
 /// Passa a trama do tecido por cima de [area] (em cm). O editor usa com força .08 sobre o logo.
-void pintarTexturaTecido(Canvas canvas, Rect area, double forca) {
+void pintarTexturaTecido(Canvas canvas, Rect area, double forca, {BlendMode modo = BlendMode.srcOver}) {
   const cmPorPonto = 9.0 / 192;
   final m = Matrix4.diagonal3Values(cmPorPonto, cmPorPonto, 1);
   canvas.drawRect(
     area,
     Paint()
+      ..blendMode = modo
       ..shader = ImageShader(_malha(), TileMode.repeated, TileMode.repeated, m.storage, filterQuality: FilterQuality.medium)
       ..colorFilter = ColorFilter.matrix([1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, forca, 0]),
   );
+}
+
+/// Passa de leve as sombras e os brilhos da malha por cima do que já está na camada atual
+/// (a estampa), sem sair do desenho dela. Canvas em cm.
+void pintarLuzNaEstampa(Canvas canvas, Face face, Rect area) {
+  final corpo = _Modelo.de(face).corpo;
+  void camada(ui.Vertices v, double forca) {
+    canvas.saveLayer(
+      area,
+      Paint()
+        ..blendMode = BlendMode.srcATop
+        ..color = Colors.black.withValues(alpha: forca),
+    );
+    canvas.drawVertices(v, BlendMode.dst, Paint());
+    canvas.restore();
+  }
+
+  camada(corpo.sombra, .48);
+  camada(corpo.brilho, .14);
 }
 
 // ---------------------------------------------------------------- pintura
@@ -817,6 +840,44 @@ class CamisetaPainter extends CustomPainter {
     } else {
       canvas.drawPath(m.silhueta, _traco(Colors.black.withValues(alpha: .16), .8, borrao: .35));
     }
+  }
+}
+
+/// Pinta a camiseta uma vez, na resolução da tela, e reaproveita a imagem. Sem isto, cada
+/// quadro do arraste do logo refaria malhas e desfoques da peça inteira.
+class _CamisetaPronta extends CustomPainter {
+  final CamisetaPainter camiseta;
+  final double densidade;
+  const _CamisetaPronta(this.camiseta, this.densidade);
+
+  static const _guardar = 6;
+  static final _prontas = <(String, Face, int, int), ui.Image>{};
+
+  @override
+  bool shouldRepaint(_CamisetaPronta old) => old.densidade != densidade || camiseta.shouldRepaint(old.camiseta);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+    final w = (size.width * densidade).ceil(), h = (size.height * densidade).ceil();
+    final chave = (camiseta.cor.id, camiseta.face, w, h);
+    // tirar e pôr de novo mantém as usadas por último no fim da fila
+    final im = _prontas.remove(chave) ?? _fazer(size, w, h);
+    _prontas[chave] = im;
+    while (_prontas.length > _guardar) {
+      _prontas.remove(_prontas.keys.first)!.dispose();
+    }
+    canvas.drawImageRect(im, Rect.fromLTWH(0, 0, w.toDouble(), h.toDouble()), Rect.fromLTWH(0, 0, w / densidade, h / densidade), Paint()..filterQuality = FilterQuality.medium);
+  }
+
+  ui.Image _fazer(Size size, int w, int h) {
+    final rec = ui.PictureRecorder();
+    final c = Canvas(rec)..scale(densidade);
+    camiseta.paint(c, size);
+    final p = rec.endRecording();
+    final im = p.toImageSync(w, h);
+    p.dispose();
+    return im;
   }
 }
 

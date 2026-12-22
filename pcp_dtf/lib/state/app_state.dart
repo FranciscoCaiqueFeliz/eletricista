@@ -2,11 +2,11 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:image/image.dart' as img;
 
 import '../core/engine.dart' as eng;
 import '../core/estoque.dart' as est;
 import '../core/frases.dart';
+import '../core/logo_proc.dart';
 import '../core/mockup.dart';
 import '../core/models.dart';
 import '../core/util.dart';
@@ -48,6 +48,8 @@ class AppState extends ChangeNotifier {
     _raw.clear();
     carregado.clear();
     _cache.clear();
+    _origens.clear();
+    _pequenas.clear();
     resultado = null;
     if (usuario == null) {
       notifyListeners();
@@ -281,7 +283,9 @@ class AppState extends ChangeNotifier {
     final o0 = ops.where((o) => o.id == opId).firstOrNull;
     if (o0 == null) return;
     final o = o0.copy();
-    final p = ped(o.pedidoId), et = etp(o.etapaId);
+    final p = ped(o.pedidoId);
+    if (p?.status == 'orcamento') return; // só entra na agenda depois de aprovado
+    final et = etp(o.etapaId);
     if (o.recursoTipo != null) {
       final m = maq(maquinaId);
       if (m != null && m.tipo == o.recursoTipo) {
@@ -318,10 +322,11 @@ class AppState extends ChangeNotifier {
   String iniciarOp(String id) {
     final o0 = ops.where((o) => o.id == id).firstOrNull;
     if (o0 == null || o0.status != 'planejada') return '';
+    final p = ped(o0.pedidoId);
+    if (p?.status == 'orcamento') return '';
     put(Col.ops, o0.copy()
       ..status = 'em_andamento'
       ..inicioReal = agoraMs());
-    final p = ped(o0.pedidoId);
     if (p != null && (p.status == 'novo' || p.status == 'programado')) put(Col.pedidos, p.copy()..status = 'em_producao');
     final msg = 'Iniciado: ${nomeOp(o0)}. ${frase('iniciar', nomeOperador, agoraMs() % 7)}';
     toast(msg);
@@ -380,10 +385,10 @@ class AppState extends ChangeNotifier {
             antigo.prazo != d.prazo);
     put(Col.pedidos, d);
     final prod = produto(d.produtoId);
-    if (socio && prod != null && prod.precoPara(d.pecas) > 0 && !finVendas.any((v) => v.id == d.id)) {
+    if (socio && d.status != 'orcamento' && prod != null && prod.precoPara(d.pecas) > 0 && !finVendas.any((v) => v.id == d.id)) {
       put(Col.finVendas, FinVenda(id: d.id, precoUnit: prod.precoPara(d.pecas)));
     }
-    toast('Pedido ${d.codigo} salvo.${antigo == null || mudouTempo ? ' Toque em Programar automaticamente para encaixar na agenda.' : ''}');
+    toast('Pedido ${d.codigo} salvo.${d.ativo && (antigo == null || mudouTempo) ? ' Toque em Programar automaticamente para encaixar na agenda.' : ''}');
   }
 
   void cancelarPedido(String id) {
@@ -404,25 +409,76 @@ class AppState extends ChangeNotifier {
     }
     del(Col.pedidos, id);
     if (socio && finVendas.any((v) => v.id == id)) del(Col.finVendas, id);
+    if (socio && mockup(id) != null) del(Col.mockups, id);
     toast('Pedido ${p.codigo} excluído.');
   }
 
   // ---------------------------------------------------------------- mockup e orçamento
-  // Fase 1: versões simples, com a assinatura definitiva. O tratamento do logo, o preço e a venda entram nas fases 2 e 3.
+  // Falta (fase 3): preço real e a venda ao aprovar.
+  static const kMaxPxWeb = 4000, kMaxPxPrevia = 1200;
 
-  /// Guarda o arquivo e devolve o logo já no atalho padrão da face. FormatException se não for PNG ou JPG.
-  Future<LogoMockup> enviarLogo(String mockupId, Face face, Uint8List bytes, String nomeArquivo) async {
-    final tam = await compute(_medirLogo, bytes);
-    if (tam == null) throw FormatException('O arquivo $nomeArquivo não é um PNG ou JPG válido.');
-    final (w, h, png) = tam;
-    // nome novo a cada envio: a tela pode guardar a imagem em cache pelo caminho
-    final path = await repo.subirArquivo('$mockupId/${uid('${face.name}-original')}.${png ? 'png' : 'jpg'}', bytes, contentType: png ? 'image/png' : 'image/jpeg');
-    final l = LogoMockup(face: face, origemPath: path, pxLargura: w, pxAltura: h);
-    return tratarLogo(mockupId, aplicarAtalho(l, kAtalhos.firstWhere((a) => a.id == (face == Face.frente ? 'centro_frente' : 'costas'))));
+  // Últimos arquivos usados, para não baixar de novo a cada ajuste: original e cópia pequena, pelo caminho.
+  final Map<String, Future<Uint8List?>> _origens = {}, _pequenas = {};
+  Future<Uint8List?> _ultimos(Map<String, Future<Uint8List?>> m, String k, Future<Uint8List?> Function() f) {
+    final v = m.remove(k) ?? f();
+    m[k] = v; // volta para o fim da fila
+    while (m.length > 2) {
+      m.remove(m.keys.first);
+    }
+    void tira() => identical(m[k], v) ? m.remove(k) : null;
+    v.then((x) => x == null ? tira() : null, onError: (_) => tira()); // falhou: tenta de novo na próxima
+    return v;
   }
 
-  /// Refaz o PNG tratado com tolerancia, limpezaBordaPx e fundoRemovido do [logo].
-  Future<LogoMockup> tratarLogo(String mockupId, LogoMockup logo) async => logo.copy()..tratadoPath = logo.origemPath; // SIMULADO
+  Future<Uint8List> _origem(LogoMockup l) async {
+    final p = l.origemPath, b = p == null ? null : await _ultimos(_origens, p, () => repo.baixarArquivo(p));
+    if (b == null) throw const FormatException('O arquivo original do logo não foi encontrado. Envie o logo de novo.');
+    return b;
+  }
+
+  Future<LogoTratado> _tratar(Uint8List b, LogoMockup l, int? maxPx, String nome) async {
+    final r = await compute(tratarBytes, (bytes: b, fundoRemovido: l.fundoRemovido, tolerancia: l.tolerancia, limpezaBordaPx: l.limpezaBordaPx, maxPx: maxPx));
+    if (r == null) throw FormatException('$nome não abriu: use só PNG ou JPG. Se for GIF, TIF, PDF ou outro, salve como PNG e envie de novo.');
+    return r;
+  }
+
+  Future<LogoMockup> _guardarTratado(String mockupId, LogoMockup l, LogoTratado r) async => l.copy()
+    // nome novo a cada tratamento: a tela pode guardar a imagem em cache pelo caminho
+    ..tratadoPath = await repo.subirArquivo('$mockupId/${uid('${l.face.name}-tratado')}.png', r.png)
+    ..pxLargura = r.largura
+    ..pxAltura = r.altura
+    ..bordaClara = r.bordaClara;
+
+  /// Guarda o original intacto e o PNG tratado e devolve o logo já no atalho padrão da face.
+  /// FormatException se não for PNG ou JPG.
+  Future<LogoMockup> enviarLogo(String mockupId, Face face, Uint8List bytes, String nomeArquivo) async {
+    final l = LogoMockup(face: face);
+    final r = await _tratar(bytes, l, kIsWeb ? kMaxPxWeb : null, 'O arquivo $nomeArquivo');
+    final ext = r.origemPng ? 'png' : 'jpg';
+    final path = l.origemPath =
+        await repo.subirArquivo('$mockupId/${uid('${face.name}-original')}.$ext', bytes, contentType: r.origemPng ? 'image/png' : 'image/jpeg');
+    _ultimos(_origens, path, () async => bytes);
+    return aplicarAtalho(await _guardarTratado(mockupId, l, r), kAtalhos.firstWhere((a) => a.id == (face == Face.frente ? 'centro_frente' : 'costas')));
+  }
+
+  /// Refaz o PNG tratado a partir do original, com tolerancia, limpezaBordaPx e fundoRemovido do [logo].
+  /// Os pixels (e o DPI) devolvidos são os da imagem que vai para a impressão.
+  Future<LogoMockup> tratarLogo(String mockupId, LogoMockup logo) async {
+    final l = logo.copy(); // a tela pode mexer no logo enquanto processa
+    return _guardarTratado(mockupId, l, await _tratar(await _origem(l), l, kIsWeb ? kMaxPxWeb : null, 'O arquivo do logo'));
+  }
+
+  /// Prévia rápida do tratamento numa cópia de até 1200 px, sem subir nada (para arrastar o controle de tolerância).
+  Future<({Uint8List png, bool bordaClara})> previaLogo(LogoMockup logo) async {
+    final b = await _origem(logo), path = logo.origemPath!;
+    final peq = await _ultimos(_pequenas, path, () => compute(_reduzirParaPrevia, b));
+    if (peq == null) throw const FormatException('O arquivo do logo não abriu. Envie o logo de novo, em PNG ou JPG.');
+    // a borda é medida em pixels da imagem final: na cópia menor vale proporcionalmente menos (mínimo 1)
+    final maior = logo.pxLargura > logo.pxAltura ? logo.pxLargura : logo.pxAltura;
+    final escala = maior > kMaxPxPrevia ? kMaxPxPrevia / maior : 1.0;
+    final r = await _tratar(peq, logo.copy()..limpezaBordaPx = (logo.limpezaBordaPx * escala).ceil(), null, 'O arquivo do logo');
+    return (png: r.png, bordaClara: r.bordaClara);
+  }
 
   /// Salva o pedido (status 'orcamento') e o mockup com o mesmo id. null = não é sócio ou não tem peças.
   Future<Pedido?> salvarOrcamento(Mockup m, {required String cliente, String? clienteId, String? prazo, double? precoUnit, Uint8List? previewJpg}) async {
@@ -459,16 +515,5 @@ class AppState extends ChangeNotifier {
   Future<void> sair() => repo.sair();
 }
 
-/// Largura, altura e se é PNG (false = JPG); null se não for nenhum dos dois. Fora da classe para o compute().
-(int, int, bool)? _medirLogo(Uint8List b) {
-  try {
-    final png = img.PngDecoder().isValidFile(b);
-    if (!png && !img.JpegDecoder().isValidFile(b)) return null;
-    final im = png ? img.decodePng(b) : img.decodeJpg(b);
-    if (im == null) return null;
-    final o = img.bakeOrientation(im); // foto de celular vem "deitada" com a rotação no EXIF
-    return (o.width, o.height, png);
-  } catch (_) {
-    return null;
-  }
-}
+/// Cópia pequena em PNG, sem tratar. Fora da classe para o compute().
+Uint8List? _reduzirParaPrevia(Uint8List b) => tratarBytes((bytes: b, fundoRemovido: false, tolerancia: 0, limpezaBordaPx: 0, maxPx: AppState.kMaxPxPrevia))?.png;

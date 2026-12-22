@@ -54,3 +54,8 @@ Pontos do código atual que o brief não cita e que precisam ser tratados:
 2. `salvarPedido()` em `app_state.dart` cria FinVenda quando o pedido tem produto com preço. Não pode criar para `orcamento`.
 3. O operador lê a tabela `pedidos`. O preço do orçamento fica no `Mockup` (`precoUnit`, tabela só de sócios), nunca no Pedido.
 4. "Cliente traz a peça": a aba Financeiro chama `calcular(f, p)` sem `pecaCusto`, e cobraria a peça padrão. O Pedido ganha o campo `clienteTrazPeca`, e `calcular()` usa custo 0 de peça quando ele é verdadeiro. Assim orçamento e Financeiro batem.
+
+## Decisões depois do brief
+
+- **Tocar para apagar (aprovado pelo Francisco, fase 3):** na etapa LOGO, tocar numa parte de fundo cercada pelo desenho (que o balde de tinta da borda não alcança) apaga só aquele pedaço, com a mesma tolerância. Tem desfazer. Os pontos tocados ficam guardados no `LogoMockup`, em fração da imagem, para que mudar a tolerância refaça o tratamento sem perder os toques. O arquivo original continua intacto.
+- **Aviso de "tratando":** na web o `compute()` roda na mesma linha da tela; mostrar o aviso antes de começar a tratar imagens grandes.

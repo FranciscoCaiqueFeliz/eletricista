@@ -183,6 +183,10 @@ class _AppShellState extends State<AppShell> {
       body: conteudo,
       bottomNavigationBar: NavigationBar(
         selectedIndex: bi >= 0 ? bi : barra.length,
+        // cinco itens em 360 px: sem o espaço entre letras, "Programação" cabe em uma linha
+        labelTextStyle: WidgetStateProperty.resolveWith((st) =>
+            Tema.rotulo(12.5, cor: st.contains(WidgetState.selected) ? Tema.texto : Tema.textoFraco).copyWith(letterSpacing: 0)),
+        labelPadding: const EdgeInsets.only(top: 4),
         onDestinationSelected: (i) {
           if (i < barra.length) {
             ir(barra[i].id);

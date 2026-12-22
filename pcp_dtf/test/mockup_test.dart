@@ -3,7 +3,13 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
+import 'package:pcp_dtf/core/engine.dart';
+import 'package:pcp_dtf/core/estoque.dart' as est;
+import 'package:pcp_dtf/core/financeiro_calc.dart';
+import 'package:pcp_dtf/core/marcos.dart';
 import 'package:pcp_dtf/core/mockup.dart';
+import 'package:pcp_dtf/core/models.dart';
+import 'package:pcp_dtf/core/util.dart';
 import 'package:pcp_dtf/data/repo.dart';
 import 'package:pcp_dtf/state/app_state.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -115,24 +121,140 @@ void main() {
       expect(await LocalRepo(prefs).baixarArquivo('m/nada.png'), isNull);
     });
 
-    test('envia logo, salva e responde o orçamento', () async {
+    Future<AppState> socio() async {
       SharedPreferences.setMockInitialValues({'pcp-dtf:papel': 'socio'});
-      final s = AppState(LocalRepo(await SharedPreferences.getInstance()));
-      final l = await s.enviarLogo('m1', Face.costas, img.encodePng(img.Image(width: 40, height: 20)), 'logo.png');
-      expect((l.face, l.pxLargura, l.pxAltura, l.larguraCm), (Face.costas, 40, 20, 28.0));
-      expect(await s.repo.baixarArquivo(l.tratadoPath!), isNotNull);
-      await expectLater(s.enviarLogo('m1', Face.frente, Uint8List.fromList([1, 2, 3]), 'x.gif'), throwsFormatException);
+      return AppState(LocalRepo(await SharedPreferences.getInstance()));
+    }
 
+    Future<void> fim(AppState s) async {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      s.dispose();
+    }
+
+    test('envia e trata o logo: original intacto, PNG novo a cada vez', () async {
+      final s = await socio();
+      final im = img.Image(width: 400, height: 200)..clear(img.ColorRgb8(255, 255, 255));
+      img.fillRect(im, x1: 100, y1: 50, x2: 300, y2: 150, color: img.ColorRgb8(0, 0, 0));
+      final jpg = img.encodeJpg(im);
+      final l = await s.enviarLogo('m1', Face.costas, jpg, 'logo.jpg');
+      expect((l.face, l.pxLargura, l.pxAltura, l.larguraCm, l.alturaCm), (Face.costas, 400, 200, 28.0, 14.0));
+      expect(l.dpi, closeTo(400 / (28 / 2.54), 1e-6));
+      expect(await s.repo.baixarArquivo(l.origemPath!), jpg);
+      Future<num> canto(LogoMockup l) async => img.decodePng((await s.repo.baixarArquivo(l.tratadoPath!))!)!.getPixel(0, 0).a;
+      expect(await canto(l), 0);
+
+      l.xCm = 12;
+      final m = await s.tratarLogo('m1', l.copy()..fundoRemovido = false);
+      expect(m.tratadoPath, isNot(l.tratadoPath));
+      expect((m.origemPath, m.xCm, m.fundoRemovido), (l.origemPath, 12, false));
+      expect(await canto(m), 255);
+      expect(await s.repo.baixarArquivo(l.origemPath!), jpg);
+
+      await expectLater(s.enviarLogo('m1', Face.frente, Uint8List.fromList([1, 2, 3]), 'x.gif'), throwsFormatException);
+      await expectLater(s.tratarLogo('m1', LogoMockup(face: Face.frente, origemPath: 'nada')), throwsFormatException);
+      await fim(s);
+    });
+
+    test('prévia do logo: cópia de até 1200 px, sem subir arquivo', () async {
+      final s = await socio();
+      final l = await s.enviarLogo('m1', Face.frente, img.encodePng(img.Image(width: 2400, height: 600)..clear(img.ColorRgb8(210, 210, 210))), 'l.png');
+      final prefs = await SharedPreferences.getInstance(), antes = prefs.getKeys().length;
+      Future<num> canto(double tol) async {
+        final im = img.decodePng((await s.previaLogo(l.copy()..tolerancia = tol)).png)!;
+        expect((im.width, im.height), (1200, 300));
+        return im.getPixel(0, 0).a;
+      }
+
+      expect((await canto(5), await canto(30)), (255, 0));
+      expect(prefs.getKeys().length, antes);
+      expect(l.pxLargura, 2400);
+      await fim(s);
+    });
+
+    test('salva e responde o orçamento', () async {
+      final s = await socio();
       expect(await s.salvarOrcamento(Mockup(id: 'm1'), cliente: 'Ana'), isNull); // sem peças
-      final p = await s.salvarOrcamento(Mockup(id: 'm1', grade: {'M': 4}, logos: [l]), cliente: 'Ana', precoUnit: 40, previewJpg: Uint8List(3));
+      final p = await s.salvarOrcamento(Mockup(id: 'm1', grade: {'M': 4}), cliente: 'Ana', precoUnit: 40, previewJpg: Uint8List(3));
       expect((p!.id, s.ped('m1')!.status, s.mockup('m1')!.precoUnit), ('m1', 'orcamento', 40.0));
       expect(s.mockup('m1')!.previewPath, isNotNull);
       s.aprovarOrcamento('m1');
       expect(s.ped('m1')!.status, 'novo');
       s.recusarOrcamento('m1'); // já respondido: não muda
       expect(s.ped('m1')!.status, 'novo');
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-      s.dispose();
+      s.excluirPedido('m1');
+      expect((s.ped('m1'), s.mockup('m1')), (null, null));
+      await fim(s);
     });
+
+    test('orçamento não vira venda nem entra na produção pelas ações', () async {
+      final s = await socio();
+      s.seed();
+      s.put(Col.produtos, Produto(id: 'pr', nome: 'Camiseta', precoVenda: 45));
+      final p = Pedido(id: 'o1', codigo: 'P-0001', pecas: 10, produtoId: 'pr', status: 'orcamento', aplicacoes: [Aplicacao('Frente', 25, 30)], prazo: '2020-01-01', criadoEm: agoraMs());
+      s.salvarPedido(p);
+      expect(s.finVendas, isEmpty);
+      s.programar();
+      expect(s.ops, isEmpty);
+      expect(s.contexto().fim, isEmpty);
+      final op = Op(id: 'x', pedidoId: 'o1', etapaId: s.etapas.first.id, seq: 0, inicio: agoraMs(), fim: agoraMs() + kMin, duracaoMin: 1, cargaOperador: 1);
+      s.put(Col.ops, op);
+      expect(s.iniciarOp('x'), '');
+      s.moverOp('x', null, 0);
+      expect((s.ops.single.status, s.ops.single.inicio, s.ped('o1')!.status), ('planejada', op.inicio, 'orcamento'));
+      s.salvarPedido(p.copy()..status = 'novo');
+      expect(s.finVendas.single.precoUnit, 45);
+      await fim(s);
+    });
+  });
+
+  test('orçamento fica fora de programação, marcos, estoque e financeiro até virar novo', () {
+    final agora = DateTime(2027, 1, 4, 7).millisecondsSinceEpoch;
+    final e = estadoInicial();
+    final ex = est.estoqueExemplo(agora);
+    e.itensEstoque = ex.itens;
+    e.movimentos = ex.movimentos;
+    final p = Pedido(
+        id: 'o1',
+        codigo: 'P-1',
+        pecas: 500,
+        status: 'orcamento',
+        prazo: '2027-01-05',
+        aplicacoes: [Aplicacao('Frente', 28, 30)],
+        materiais: [MaterialPedido('it_cam_pre_m', 500)],
+        marcos: [MarcoPedido(id: 'k', tipoId: 'entrega', data: '2027-01-05')],
+        criadoEm: agora);
+    e.pedidos = [p];
+    final f = FinCtx(e, [], [], [], FinParams());
+    List<Object> visto() => [
+          programar(e, agora).ops.isNotEmpty,
+          programar(e, agora).atrasados.isNotEmpty,
+          todosMarcos(e.pedidos, []).isNotEmpty,
+          est.saldos(e).any((s) => s.reservado > 0),
+          est.faltasPedido(e, 'o1').isNotEmpty,
+          linhasPedidos(f).isNotEmpty,
+        ];
+    expect(visto(), everyElement(isFalse));
+    // op travada que sobrou não segura a máquina
+    e.ops = [Op(id: 'x', pedidoId: 'o1', etapaId: e.etapas[1].id, seq: 1, inicio: agora + 3600000, fim: agora + 7200000, duracaoMin: 60, cargaOperador: 1, travada: true)];
+    expect(programar(e, agora).ops, isEmpty);
+    e.ops = [];
+    p.status = 'novo';
+    expect(visto(), everyElement(isTrue)); // o mesmo pedido, aprovado, aparece em tudo
+    expect((kAtivos.contains('orcamento'), kStatusPedido['orcamento']), (false, 'Orçamento'));
+  });
+
+  test('cliente traz a peça zera a peça no Financeiro', () {
+    final e = estadoInicial();
+    final p = pedidoDoMockup(Mockup(id: 'p1', grade: {'M': 10}, clienteTrazPeca: true, logos: [aplicarAtalho(logo(), kAtalhos[1])]), codigo: 'P-1', criadoEm: 1);
+    expect(Pedido.fromJson(p.toJson()).clienteTrazPeca, isTrue);
+    expect(Pedido.fromJson({'id': 'velho'}).clienteTrazPeca, isFalse);
+    e.pedidos = [p.copy()..status = 'novo'];
+    final f = FinCtx(e, [], [], [], FinParams());
+    final l = linhasPedidos(f).single;
+    expect((l.c.pecaBase, l.c.origemPeca), (0, 'cliente'));
+    final padrao = calcular(f, p.copy()..clienteTrazPeca = false);
+    expect(padrao.pecaBase, 10 * f.pr.n('custoPecaPadrao'));
+    expect((padrao.pecaBase > 0, padrao.origemPeca), (true, 'padrao'));
+    expect(calcular(f, p, pecaCusto: 20).pecaBase, 200); // valor forçado continua valendo
   });
 }

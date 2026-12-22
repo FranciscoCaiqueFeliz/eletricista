@@ -216,6 +216,7 @@ class MarcoPedido {
 }
 
 const kStatusPedido = {
+  'orcamento': 'Orçamento', // do mockup: fora de kAtivos até o sócio aprovar
   'novo': 'Novo',
   'programado': 'Programado',
   'em_producao': 'Em produção',
@@ -236,6 +237,7 @@ class Pedido implements Doc {
   List<String> etapasPuladas;
   List<MaterialPedido> materiais;
   List<MarcoPedido> marcos;
+  bool clienteTrazPeca; // sem custo de peça base no Financeiro
   Pedido({
     required this.id,
     required this.codigo,
@@ -253,6 +255,7 @@ class Pedido implements Doc {
     List<MaterialPedido>? materiais,
     List<MarcoPedido>? marcos,
     this.obs = '',
+    this.clienteTrazPeca = false,
     required this.criadoEm,
     this.concluidoEm,
   })  : aplicacoes = aplicacoes ?? [],
@@ -277,6 +280,7 @@ class Pedido implements Doc {
         materiais: toListMap(j['materiais']).map(MaterialPedido.fromJson).toList(),
         marcos: toListMap(j['marcos']).map(MarcoPedido.fromJson).toList(),
         obs: toS(j['obs']),
+        clienteTrazPeca: toB(j['clienteTrazPeca']),
         criadoEm: toI(j['criadoEm']),
         concluidoEm: toIn(j['concluidoEm']),
       );
@@ -298,6 +302,7 @@ class Pedido implements Doc {
         'materiais': materiais.map((m) => m.toJson()).toList(),
         'marcos': marcos.map((m) => m.toJson()).toList(),
         'obs': obs,
+        'clienteTrazPeca': clienteTrazPeca,
         'criadoEm': criadoEm,
         'concluidoEm': concluidoEm,
       };
