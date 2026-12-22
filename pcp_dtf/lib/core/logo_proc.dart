@@ -458,3 +458,16 @@ LogoTratado? tratarBytes(TratoLogo t) {
   }
   return (png: img.encodePng(im, level: 4, singleFrame: true), largura: im.width, altura: im.height, bordaClara: clara, origemPng: png, recorte: recorte);
 }
+
+/// Cópia com no máximo [maxPx] de lado, para guardar em pouco espaço. PNG continua PNG (transparência). null = não abriu ou já é pequena.
+Uint8List? reduzirArquivo(({Uint8List bytes, int maxPx, bool png}) p) {
+  img.Image? im;
+  try {
+    im = img.decodeImage(p.bytes);
+  } catch (_) {}
+  if (im == null || (im.width <= p.maxPx && im.height <= p.maxPx)) return null;
+  im = img.bakeOrientation(im);
+  final deitado = im.width >= im.height;
+  final c = img.copyResize(im, width: deitado ? p.maxPx : null, height: deitado ? null : p.maxPx, interpolation: img.Interpolation.average);
+  return p.png ? img.encodePng(c) : img.encodeJpg(c, quality: 85);
+}

@@ -532,6 +532,8 @@ class _MockupPageState extends State<MockupPage> with TickerProviderStateMixin {
     final p = s.ped(m.id);
     if (erro != null) return _avisoErro();
     if (p == null || respondido != null || s.mockup(m.id) == null || r.naoSalvo(s)) return null;
+    final guarda = s.avisoGuarda(m);
+    if (guarda != null) return Aviso.texto('Orçamento ${p.codigo} salvo em Pedidos. $guarda', tipo: 'warn');
     return Aviso.texto('Orçamento ${p.codigo} salvo em Pedidos.', tipo: 'ok');
   }
 

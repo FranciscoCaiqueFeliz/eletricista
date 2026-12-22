@@ -851,6 +851,7 @@ class _CamisetaPronta extends CustomPainter {
   const _CamisetaPronta(this.camiseta, this.densidade);
 
   static const _guardar = 6;
+  static const _sobra = .08; // a sombra desce um pouco além do quadro; sem isto ela acaba numa linha reta
   static final _prontas = <(String, Face, int, int), ui.Image>{};
 
   @override
@@ -859,7 +860,7 @@ class _CamisetaPronta extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty) return;
-    final w = (size.width * densidade).ceil(), h = (size.height * densidade).ceil();
+    final w = (size.width * densidade).ceil(), h = (size.height * (1 + _sobra) * densidade).ceil();
     final chave = (camiseta.cor.id, camiseta.face, w, h);
     // tirar e pôr de novo mantém as usadas por último no fim da fila
     final im = _prontas.remove(chave) ?? _fazer(size, w, h);

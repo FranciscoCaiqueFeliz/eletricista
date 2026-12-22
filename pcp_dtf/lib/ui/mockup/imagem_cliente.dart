@@ -1,4 +1,4 @@
-// A imagem que o cliente recebe: os lados com logo, só camiseta e estampa. Sem régua, filme, preço nem custo.
+// A imagem que o cliente recebe: os lados com logo e, no rodapé, a marca e o aviso de prévia. Sem régua, filme, preço nem custo.
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
@@ -6,7 +6,9 @@ import 'package:flutter/rendering.dart';
 import 'package:image/image.dart' as img;
 import 'package:material_ui/material_ui.dart';
 
+import '../../brand.dart';
 import '../../core/mockup.dart';
+import '../theme.dart';
 import 'camiseta.dart';
 import 'palco.dart';
 
@@ -14,6 +16,7 @@ import 'palco.dart';
 // A trama da malha tem 64/3 pontos por cm. Um pixel do JPG por ponto (ou por dois pontos) evita listras.
 const _kDensidade = 2.0;
 const _kMargem = 6.0; // a do PalcoCamiseta
+const _kRodape = 84.0;
 
 /// Os lados que levam logo (a frente, enquanto não há nenhum).
 List<Face> _faces(Mockup m) => m.logos.isEmpty ? const [Face.frente] : [for (final f in Face.values) if (m.logoDe(f) != null) f];
@@ -34,7 +37,7 @@ class ImagemCliente extends StatelessWidget {
 
   static Size _tamanho(int lados) {
     final pxPorCm = (lados == 1 ? 64 / 3 : 32 / 3) / _kDensidade;
-    return Size((kQuadroCamiseta.width * pxPorCm + _kMargem * 2) * lados, kQuadroCamiseta.height * pxPorCm + _kMargem * 2);
+    return Size((kQuadroCamiseta.width * pxPorCm + _kMargem * 2) * lados, kQuadroCamiseta.height * pxPorCm + _kMargem * 2 + _kRodape);
   }
 
   @override
@@ -44,20 +47,41 @@ class ImagemCliente extends StatelessWidget {
       child: RepaintBoundary(
         key: chave,
         child: MediaQuery(
-          data: MediaQuery.of(context).copyWith(devicePixelRatio: _kDensidade),
+          data: MediaQuery.of(context).copyWith(devicePixelRatio: _kDensidade, textScaler: TextScaler.noScaling),
           child: SizedBox.fromSize(
             size: _tamanho(faces.length),
-            child: Row(children: [
-              for (final f in faces)
-                Expanded(
-                  child: PalcoCamiseta(key: ValueKey(f), cor: corCamiseta(mockup.corId), face: f, logo: mockup.logoDe(f), imagem: imagemDe(mockup.logoDe(f)), limpo: true),
-                ),
+            child: Column(children: [
+              Expanded(
+                child: Row(children: [
+                  for (final f in faces)
+                    Expanded(
+                      child: PalcoCamiseta(key: ValueKey(f), cor: corCamiseta(mockup.corId), face: f, logo: mockup.logoDe(f), imagem: imagemDe(mockup.logoDe(f)), limpo: true),
+                    ),
+                ]),
+              ),
+              const SizedBox(height: _kRodape, child: _Rodape()),
             ]),
           ),
         ),
       ),
     );
   }
+}
+
+/// Marca e aviso, num tamanho que se lê na conversa do WhatsApp. Os textos ficam em lib/brand.dart.
+class _Rodape extends StatelessWidget {
+  const _Rodape();
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.fromLTRB(32, 0, 32, 20),
+        child: Row(children: [
+          Expanded(
+            child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(Brand.nome.toUpperCase(), style: Tema.titulo(38))),
+          ),
+          const SizedBox(width: 24),
+          Text(Brand.avisoMockup, style: Tema.rotulo(29, cor: Tema.texto)),
+        ]),
+      );
 }
 
 Future<Uint8List> fotografar(GlobalKey chave) async {

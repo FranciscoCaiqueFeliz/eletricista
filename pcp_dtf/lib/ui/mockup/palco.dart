@@ -58,6 +58,7 @@ class PalcoCamiseta extends StatelessWidget {
     Widget fundo(Widget child) => limpo ? child : FundoEstudio(child: child);
     return fundo(
       ClipRect(
+        clipBehavior: limpo ? Clip.none : Clip.hardEdge, // na imagem do cliente a sombra desce até o rodapé
         child: Padding(
           padding: const EdgeInsets.all(6),
           child: LayoutBuilder(builder: (c, k) {

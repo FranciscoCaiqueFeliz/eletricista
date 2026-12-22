@@ -376,6 +376,51 @@ void main() {
       await fim(s);
     });
 
+    test('demonstração: logo que passa da cota avisa, guarda cópia menor e não finge que salvou', () async {
+      final ruido = img.Image(width: 1600, height: 1600, numChannels: 3);
+      var n = 7;
+      for (final p in ruido) {
+        n = (n * 1103515245 + 12345) & 0x7fffffff;
+        p.setRgb(n >> 8 & 255, n >> 16 & 255, n >> 12 & 255);
+      }
+      final grande = img.encodeJpg(ruido, quality: 95);
+      Future<(AppState, LocalRepo)> abrir(int cota) async {
+        SharedPreferences.setMockInitialValues({});
+        final repo = LocalRepo(_PrefsCota(await SharedPreferences.getInstance(), cota));
+        await repo.entrar(email: '', senha: '', papelDemo: Papel.socio);
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        return (AppState(repo), repo);
+      }
+
+      // cabe só a cópia menor
+      final (s, r) = await abrir(grande.length);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      await r.subirArquivo('m1/a.jpg', grande, contentType: 'image/jpeg');
+      expect(r.guardado('m1/a.jpg'), Guarda.reduzido);
+      expect(await r.baixarArquivo('m1/a.jpg'), grande); // nesta sessão vale o inteiro
+      final volta = img.decodeImage((await LocalRepo(r.prefs).baixarArquivo('m1/a.jpg'))!)!; // recarregou
+      expect(volta.width, lessThanOrEqualTo(1200));
+      final m = Mockup(id: 'm1', grade: {'M': 2}, logos: [logo()..origemPath = 'm1/a.jpg']);
+      expect(s.avisoGuarda(m), contains('cópia menor'));
+      expect(await s.salvarOrcamento(m, cliente: 'Ana', precoUnit: 40), isNotNull);
+      expect(s.avisoGuarda(s.mockup('m1')!), contains('cópia menor'));
+      // abriu espaço: passa a caber inteiro e o aviso some
+      (r.prefs as _PrefsCota).cota = grande.length * 3;
+      await r.apagarArquivos(['m1/outro.jpg']);
+      expect(s.avisoGuarda(m), isNull);
+      await fim(s);
+
+      // não cabe nada: avisa que some, e o orçamento que não coube não aparece como salvo
+      final (s2, r2) = await abrir(60);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      await r2.subirArquivo('m1/a.jpg', grande, contentType: 'image/jpeg');
+      expect(s2.avisoGuarda(m), contains('sumir'));
+      expect(await LocalRepo(r2.prefs).baixarArquivo('m1/a.jpg'), isNull);
+      expect(await s2.salvarOrcamento(m, cliente: 'Ana', precoUnit: 40), isNull);
+      expect((s2.ped('m1'), s2.mockup('m1')), (null, null));
+      await fim(s2);
+    });
+
     test('arquivos: some só o que ninguém usa', () async {
       final s = await socio();
       await Future<void>.delayed(const Duration(milliseconds: 20));
@@ -696,4 +741,24 @@ class _RepoFalho extends LocalRepo {
   Stream<Map<String, Map<String, dynamic>>> ouvir(String col) => naoLe.contains(col) ? Stream.error('sem internet') : super.ouvir(col);
   @override
   Future<void> salvar(String col, String id, Map<String, dynamic> doc) => falha || col == naoSalva ? Future.error('sem internet') : super.salvar(col, id, doc);
+}
+
+/// Imita a cota do navegador: recusa a gravação que passa do total e mantém o valor antigo, como o localStorage.
+class _PrefsCota implements SharedPreferences {
+  final SharedPreferences p;
+  int cota;
+  _PrefsCota(this.p, this.cota);
+  @override
+  String? getString(String k) => p.getString(k);
+  @override
+  Future<bool> setString(String k, String v) async {
+    final outros = p.getKeys().where((x) => x != k).fold(0, (a, x) => a + (p.get(x) as String).length);
+    if (outros + v.length > cota) throw StateError('QuotaExceededError');
+    return p.setString(k, v);
+  }
+
+  @override
+  Future<bool> remove(String k) => p.remove(k);
+  @override
+  dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
 }

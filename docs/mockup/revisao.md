@@ -72,7 +72,7 @@ Só leitura do código, sem testar contra o Supabase real. Linhas de `lib/state/
 
 4. **Código repetido** (`app_state.dart:261-268`). `proxCodigo` usa só a lista daquele aparelho, e `schema.sql` não tem regra de código único. Dois sócios criando ao mesmo tempo recebem o mesmo P-000X. Os pedidos não se misturam (o id é outro), mas o código do cliente fica ambíguo.
 5. **Só o app protege o Aprovar** (`schema.sql:53-56`). Qualquer pessoa logada, o operador inclusive, pode alterar `pedidos` no banco, então pode pôr um orçamento em `novo` por fora do app. Pelo app não dá.
-6. **Demonstração na web** (`repo.dart:249-251`). Se o logo passar da cota do navegador, ele só vale até recarregar a página, e nada avisa. Depois o orçamento salvo abre com "O logo não abriu". Não afeta o Supabase.
+6. `[x]` corrigido a pedido do juiz, com teste: guarda uma cópia menor quando dá e avisa ao salvar. **Demonstração na web** (`repo.dart:249-251`). Se o logo passar da cota do navegador, ele só vale até recarregar a página, e nada avisa. Depois o orçamento salvo abre com "O logo não abriu". Não afeta o Supabase.
 
 ### Conferido, sem defeito
 

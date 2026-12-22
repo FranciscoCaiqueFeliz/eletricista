@@ -541,6 +541,14 @@ class AppState extends ChangeNotifier {
         for (final l in m?.logos ?? const <LogoMockup>[]) ...[?l.origemPath, ?l.tratadoPath],
       };
 
+  /// O que dizer se algum logo não coube inteiro no navegador (só na demonstração). null = tudo guardado.
+  String? avisoGuarda(Mockup m) {
+    final g = {for (final l in m.logos) for (final p in [?l.origemPath, ?l.tratadoPath]) repo.guardado(p)};
+    if (g.contains(Guarda.soAgora)) return 'O logo é grande demais para a demonstração neste navegador e vai sumir ao recarregar a página. Envie um arquivo menor.';
+    if (g.contains(Guarda.reduzido)) return 'O logo é grande demais para a demonstração neste navegador: ao recarregar a página, volta uma cópia menor, com menos definição.';
+    return null;
+  }
+
   /// Falhar aqui não atrapalha ninguém: sobra um arquivo sem uso.
   Future<void> _apagarSemUso(Set<String> paths) async {
     if (!leu(Col.mockups)) return; // sem a lista não dá para saber o que está em uso
@@ -614,7 +622,13 @@ class AppState extends ChangeNotifier {
           codigo: atual?.codigo ?? _codigos[m.id] ?? proxCodigo(), cliente: cliente, clienteId: clienteId, prazo: prazo, obs: atual?.obs ?? '', criadoEm: atual?.criadoEm ?? agoraMs());
       // o mockup primeiro: pedido sem mockup ficaria sem preço
       for (final (c, d) in <(String, Doc)>[(Col.mockups, mk), (Col.pedidos, p)]) {
-        await repo.salvar(c, d.id, d.toJson());
+        try {
+          await repo.salvar(c, d.id, d.toJson());
+        } on SemEspaco {
+          // abre espaço com as versões do logo que ninguém usa e tenta mais uma vez
+          await _apagarSemUso(velhos.difference(_arquivosDe(mk)));
+          await repo.salvar(c, d.id, d.toJson());
+        }
         _aplicarLocal(c, d.id, d.toJson());
       }
     } catch (e) {
@@ -623,7 +637,8 @@ class AppState extends ChangeNotifier {
     } finally {
       _codigos.remove(m.id); // salvo: vale o do pedido; falhou: o próximo texto confere de novo
     }
-    unawaited(_apagarSemUso(velhos));
+    final limpando = _apagarSemUso(velhos);
+    repo.nuvem ? unawaited(limpando) : await limpando; // na demonstração, muda o que [avisoGuarda] diz
     toast('Orçamento ${p.codigo} salvo.');
     return p;
   }
