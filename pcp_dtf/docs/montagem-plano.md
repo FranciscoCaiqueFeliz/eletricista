@@ -73,3 +73,11 @@ No fim, abra um PR para claude/nice-lovelace-creyb1 e resuma em português o que
 
 - **22/12/2026, largura máxima de M a XG: 28,5 cm** (no lugar dos 30 cm do brief). Tabela única `kLarguraMaxLogoCm`: PP 24, P 26, M a XG 28,5, com M a XG ainda configurável nos ajustes. Duas artes de 28,5 cm com folga de 10 mm ocupam exatamente os 58 cm. Efeito nas 30 costas de 30x40: com grade de M a XG a arte sai com 28,5x38, duas por fileira, e gasta **5,85 m**. Os 9,30 m (folga 10) e 9,19 m (folga 6) valem para a arte em 30x40 de verdade, sem grade ou com o limite em 30 cm.
 - **Em aberto:** o sim para o plugin oficial do Dart/Flutter e para copiar o `guillotine.dart` do panel_cutting. Nada disso foi instalado ou copiado.
+
+### Correções de 23/12/2026 (revisão do PR #2)
+
+1. **Estampas que faltam.** O que entra na tira é o pedido menos as estampas boas já enviadas, contadas por estampa e tamanho da camiseta (`itensFaltando`). Pedido que cresceu volta só com a diferença. Mudar a largura nos ajustes não faz reimprimir; trocar um tamanho por outro no pedido faz. O pedido só segue com tudo impresso, separado e nada faltando, e também não conclui pela tela Hoje se faltar estampa.
+2. **Borda dura no PNG.** Alfa abaixo de 50% vira transparente e acima vira cheio, já no tamanho final. A prévia usa a mesma regra.
+3. **Defeito.** Marcado por estampa na separação. Reaproveita a regra 1: a estampa ruim deixa de contar e entra na próxima tira.
+4. **Reimpressão na agenda.** "Falhou aqui", estampas que faltavam e defeitos ganham uma operação própria na impressora, com o tempo só do bloco. A operação original não muda.
+5. **Dois aparelhos.** O id da tira é o próximo número da lista (`tira-12`), e a gravação só vale se ele ainda não existe. Quem perde não muda nada. Não precisa de SQL novo.

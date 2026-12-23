@@ -2,10 +2,12 @@
 // Posição, metros e DPI vêm sempre de core/montagem.dart.
 part of 'app_state.dart';
 
+const _kOutroEnviou = 'Outro aparelho acabou de enviar uma tira. Nada foi enviado daqui: espere a lista atualizar e confira de novo.';
+
 extension MontagemState on AppState {
   // ---------------------------------------------------------------- rascunho
   /// O rascunho salvo comparado com a fila de agora.
-  PropostaTira propostaTira() => _m('proposta', () => proporTira(tira(kRascunho), filaMontagem(estado, tiras), mockup, config));
+  PropostaTira propostaTira() => _m('proposta', () => proporTira(tira(kRascunho), filaMontagem(estado, tiras, mockup), mockup, config, enviadas: tiras));
 
   /// Sem estas listas, gravar passaria por cima do rascunho dos outros. false = o aviso já apareceu.
   bool _leuParaMontar() {
@@ -87,13 +89,13 @@ extension MontagemState on AppState {
   /// Só este pedido sai do rascunho salvo (ou volta para ele); as outras diferenças continuam esperando o Aplicar.
   void adiarPedido(String pedidoId, bool adiar) {
     if (!_leuParaMontar()) return;
-    final fila = filaMontagem(estado, tiras), p = fila.where((p) => p.id == pedidoId).firstOrNull, r = propostaTira().atual;
+    final fila = filaMontagem(estado, tiras, mockup), p = fila.where((p) => p.id == pedidoId).firstOrNull, r = propostaTira().atual;
     if (p == null || r.adiados.contains(pedidoId) == adiar) return;
     final blocos = r.blocos.where((b) => b.pedidoId != pedidoId).toList();
     if (!adiar) {
       final ordem = {for (final (i, x) in fila.indexed) x.id: i};
       final i = blocos.indexWhere((b) => (ordem[b.pedidoId] ?? -1) > ordem[pedidoId]!);
-      blocos.insert(i < 0 ? blocos.length : i, blocoDoPedido(p, mockup(pedidoId), config));
+      blocos.insert(i < 0 ? blocos.length : i, blocoDoPedido(p, mockup(pedidoId), config, tiras));
     }
     _salvarRascunho(r.com(
       params: r.blocos.isEmpty ? ParamsMontagem.de(config) : null,
@@ -162,14 +164,18 @@ extension MontagemState on AppState {
         return null;
       }
       final m = _impressoraDa(r);
-      final minutos = [for (final b in r.blocos) if ((ped(b.pedidoId), _etapaImpressao(ped(b.pedidoId))) case (final p?, final e?)) eng.duracaoEtapa(p, e, m, config)];
-      final t = fecharTira(r, tiras, id: uid('t'), agora: agoraMs(), hashes: hashes, previstoMin: minutos.fold(0, (s, x) => s + x));
-      await repo.salvar(Col.tiras, t.id, t.toJson());
+      final minutos = [for (final b in r.blocos) if ((ped(b.pedidoId), _etapaImpressao(ped(b.pedidoId))) case (final p?, final e?)) _jaFoi(p.id) ? _minutosDoBloco(b, m) : eng.duracaoEtapa(p, e, m, config)];
+      final t = fecharTira(r, tiras, id: idProximaTira(tiras), agora: agoraMs(), hashes: hashes, previstoMin: minutos.fold(0, (s, x) => s + x));
+      final outras = tiras;
+      await repo.criar(Col.tiras, t.id, t.toJson());
       _aplicarLocal(Col.tiras, t.id, t.toJson());
       unawaited(_gravarTira(Tira(id: kRascunho, params: t.params)));
-      _moverParaImpressao(t, m);
+      _moverParaImpressao(t, m, outras);
       toast('Tira ${t.codigo} enviada: ${t.pedacos.length} ${t.pedacos.length == 1 ? 'arquivo' : 'arquivos'} para o RIP.');
       return t;
+    } on JaExiste {
+      toast(_kOutroEnviou);
+      return null;
     } catch (e) {
       toast('Não foi possível enviar a tira agora. ${e is StateError ? e.message : e}');
       return null;
@@ -195,7 +201,8 @@ extension MontagemState on AppState {
     return null;
   }
 
-  /// Tira nova, já enviada, só com as fileiras do pedaço em diante. A original e o PCP ficam como estão.
+  /// Tira nova, já enviada, só com as fileiras do pedaço em diante, com a vez dela na agenda da impressora.
+  /// A original fica como está.
   Future<Tira?> falhouAqui(String tiraId, String pedaco) async {
     if (_enviando || !_leuParaMontar()) return null;
     final o = tira(tiraId);
@@ -206,11 +213,16 @@ extension MontagemState on AppState {
     _enviando = true;
     try {
       final r = refazerDesde(o, pedaco);
-      final t = fecharTira(r, tiras, id: uid('t'), agora: agoraMs(), hashes: o.hashes, previstoMin: r1(o.previstoMin * r.alturaMm / o.alturaMm));
-      await repo.salvar(Col.tiras, t.id, t.toJson());
+      final m = _impressoraDa(r), outras = tiras;
+      final t = fecharTira(r, outras, id: idProximaTira(outras), agora: agoraMs(), hashes: o.hashes, previstoMin: r.blocos.fold(0, (s, b) => s + _minutosDoBloco(b, m)));
+      await repo.criar(Col.tiras, t.id, t.toJson());
       _aplicarLocal(Col.tiras, t.id, t.toJson());
+      _moverParaImpressao(t, m, outras);
       toast('Tira ${t.codigo} pronta para reimprimir: ${nf(t.alturaMm / 1000)} m.');
       return t;
+    } on JaExiste {
+      toast(_kOutroEnviou);
+      return null;
     } catch (e) {
       toast('Não foi possível refazer a tira agora. ${e is StateError ? e.message : e}');
       return null;
@@ -232,28 +244,72 @@ extension MontagemState on AppState {
     }
     final agora = agoraMs(), n = t.com(status: 'impressa', impressaEm: agora, realMm: metrosReais == null ? t.previstoMm : (metrosReais * 1000).round());
     if (!await _gravarTira(n)) return false;
-    if (n.reimpressao) return true;
     // a impressora está livre; o resto do pedido espera a separação
     for (final b in n.blocos) {
       final p = ped(b.pedidoId), e = _etapaImpressao(p);
-      if (p != null && p.ativo && e != null) _concluirEtapas(p, [e], agora);
+      if (p == null || e == null) continue;
+      final extra = ops.where((o) => o.id == _idReimpressao(p, e, n)).firstOrNull;
+      if (extra != null) {
+        _concluirOps([extra], agora);
+      } else if (p.ativo && _primeiraDe(p.id)?.id == n.id) {
+        _concluirEtapas(p, [e], agora);
+      }
     }
-    await _avancar(n);
+    await _avancar([for (final b in n.blocos) b.pedidoId]);
     return true;
+  }
+
+  /// A tira em que o pedido é contado. null = o aviso já apareceu.
+  Tira? _paraContar(String tiraId, String pedidoId) {
+    final t = tira(tiraId);
+    if (t != null && t.enviada && !t.reimpressao && t.tem(pedidoId)) return t;
+    toast(t?.reimpressao ?? false ? 'Conte as peças na tira original, não na reimpressão.' : 'Este pedido não está numa tira enviada.');
+    return null;
   }
 
   /// Grava quantas peças do pedido já foram separadas.
   Future<bool> separar(String tiraId, String pedidoId, int quantas) async {
-    final t = tira(tiraId), bs = t?.blocos.where((b) => b.pedidoId == pedidoId) ?? const <Bloco>[];
-    if (t == null || !t.enviada || t.reimpressao || bs.isEmpty) {
-      toast(t?.reimpressao ?? false ? 'Conte as peças na tira original, não na reimpressão.' : 'Este pedido não está numa tira enviada.');
+    final t = _paraContar(tiraId, pedidoId);
+    if (t == null) return false;
+    final n = quantas.clamp(0, t.boas(pedidoId));
+    if (n != (t.separadas[pedidoId] ?? 0) && !await _gravarTira(t.com(separadas: {...t.separadas, pedidoId: n}))) return false;
+    await _avancar([pedidoId]);
+    return true;
+  }
+
+  /// Estampas estragadas do pedido nesta tira, na ordem dos itens do bloco. Elas saem da conta da separação e entram
+  /// sozinhas na próxima tira; o pedido só segue depois que as novas forem impressas e separadas.
+  Future<bool> marcarDefeitos(String tiraId, String pedidoId, List<int> quantas) async {
+    final t = _paraContar(tiraId, pedidoId), p = ped(pedidoId);
+    if (t == null) return false;
+    if (p == null || !p.ativo) {
+      toast('Este pedido já foi encerrado. Para reimprimir, reabra ou faça um pedido novo.');
       return false;
     }
-    final n = quantas.clamp(0, bs.fold<int>(0, (s, b) => s + b.pecas));
-    final nova = t.com(separadas: {...t.separadas, pedidoId: n});
-    if (n != (t.separadas[pedidoId] ?? 0) && !await _gravarTira(nova)) return false;
-    await _avancar(nova);
+    final itens = t.blocos.firstWhere((b) => b.pedidoId == pedidoId).itens;
+    final ns = [for (final (i, it) in itens.indexed) (quantas.elementAtOrNull(i) ?? 0).clamp(0, it.qtd)];
+    final antes = t.totalDefeitos(pedidoId), n = t.com(defeitos: {...t.defeitos, pedidoId: ns});
+    if (!await _gravarTira(n.com(separadas: {...t.separadas, pedidoId: min(t.separadas[pedidoId] ?? 0, n.boas(pedidoId))}))) return false;
+    final mais = n.totalDefeitos(pedidoId) - antes;
+    if (mais > 0) toast(mais == 1 ? 'A estampa com defeito de ${p.codigo} vai de novo na próxima tira.' : '$mais estampas com defeito de ${p.codigo} vão de novo na próxima tira.');
+    await _avancar([pedidoId]);
     return true;
+  }
+
+  /// Estampas que ainda não foram para o RIP, num pedido que já teve tira enviada.
+  int faltamNoFilme(String pedidoId) {
+    final p = ped(pedidoId);
+    return p == null || !p.ativo ? 0 : faltaReimprimir(p, mockup(pedidoId), config, tiras);
+  }
+
+  /// Por que o pedido, já separado, ainda não segue. null = nada o segura fora da contagem.
+  String? esperaDoPedido(String pedidoId) {
+    final n = faltamNoFilme(pedidoId);
+    if (n > 0) return n == 1 ? 'Falta 1 estampa: ela vai na próxima tira.' : 'Faltam $n estampas: elas vão na próxima tira.';
+    final minhas = tiras.where((t) => t.enviada && t.tem(pedidoId)), t = minhas.where((t) => !t.impressa).firstOrNull;
+    if (t != null) return 'Falta marcar a tira ${t.codigo} como impressa.';
+    final s = minhas.where((t) => !t.reimpressao && !separado(t, pedidoId)).firstOrNull;
+    return s == null ? null : 'Falta separar na tira ${s.codigo}.';
   }
 
   // ---------------------------------------------------------------- PCP
@@ -265,54 +321,78 @@ extension MontagemState on AppState {
     return ligadas.where((m) => m.id == ids.firstOrNull).firstOrNull ?? ligadas.firstOrNull;
   }
 
-  /// Conclui as etapas (criando a operação que faltar, para ela não voltar à agenda) e libera o tempo que sobrou delas.
-  void _concluirEtapas(Pedido p, Iterable<Etapa> quais, int agora) {
+  /// O pedido já foi numa tira enviada?
+  bool _jaFoi(String pid) => _primeiraDe(pid) != null;
+
+  /// A primeira tira enviada com o pedido: a impressão dele na agenda é a etapa normal. As outras têm operação própria.
+  Tira? _primeiraDe(String pid) => (tiras.where((t) => t.enviada && !t.reimpressao && t.tem(pid)).toList()..sort((a, b) => a.enviadaEm!.compareTo(b.enviadaEm!))).firstOrNull;
+
+  /// Impressão a mais do pedido (reimpressão ou estampas que faltavam) na agenda, uma por tira.
+  static String _idReimpressao(Pedido p, Etapa e, Tira t) => '${p.id}:${e.id}:${t.id}';
+
+  /// A tira desta operação e o bloco do pedido nela. null = operação normal, do pedido inteiro.
+  (Tira, Bloco)? reimpressaoDaOp(Op o) {
+    final prefixo = '${o.pedidoId}:${o.etapaId}:';
+    final t = o.id.startsWith(prefixo) ? tira(o.id.substring(prefixo.length)) : null, b = t?.blocos.where((b) => b.pedidoId == o.pedidoId).firstOrNull;
+    return b == null ? null : (t!, b);
+  }
+
+  /// Tempo da impressora só para este bloco.
+  double _minutosDoBloco(Bloco b, Maquina? m) {
+    final t = m?.tempos ?? Tempos();
+    return eng.arredondaSlot(t.setupMin + t.porMetroMin * b.alturaMm / 1000 + (t.porAplicacaoMin + t.porPecaMin) * b.pecas, config);
+  }
+
+  /// Conclui as operações e libera o tempo que sobrou delas.
+  void _concluirOps(Iterable<Op> quais, int agora) {
     final x = agora - (agora - sod(agora)) % (config.slotMin * kMin); // começo do bloco de tempo de agora
-    for (final e in quais) {
-      if (p.etapasPuladas.contains(e.id)) continue;
-      final o = opsDoPedido(p.id).where((o) => o.etapaId == e.id).firstOrNull;
-      if (o != null && o.status == 'concluida' && o.fim <= x) continue;
-      final n = o?.copy() ??
-          Op(id: '${p.id}:${e.id}', pedidoId: p.id, etapaId: e.id, seq: etapas.indexWhere((y) => y.id == e.id), recursoTipo: e.recursoTipo, inicio: x, fim: x, duracaoMin: eng.duracaoEtapa(p, e, null, config), cargaOperador: e.cargaOperador ?? 1);
-      put(Col.ops, n
+    for (final o in quais.toList()) {
+      if (o.status == 'concluida' && o.fim <= x) continue;
+      put(Col.ops, o.copy()
         ..status = 'concluida'
-        ..inicio = min(n.inicio, x)
-        ..fim = min(n.fim, x)
+        ..inicio = min(o.inicio, x)
+        ..fim = min(o.fim, x)
         ..inicioReal ??= agora
         ..fimReal ??= agora);
     }
   }
 
+  /// Conclui as etapas (criando a operação que faltar, para ela não voltar à agenda) e libera o tempo que sobrou delas.
+  void _concluirEtapas(Pedido p, Iterable<Etapa> quais, int agora) {
+    final x = agora - (agora - sod(agora)) % (config.slotMin * kMin); // começo do bloco de tempo de agora
+    for (final e in quais) {
+      if (p.etapasPuladas.contains(e.id)) continue;
+      final l = opsDoPedido(p.id).where((o) => o.etapaId == e.id && reimpressaoDaOp(o) == null).toList();
+      final o = l.firstOrNull ??
+          Op(id: '${p.id}:${e.id}', pedidoId: p.id, etapaId: e.id, seq: etapas.indexWhere((y) => y.id == e.id), recursoTipo: e.recursoTipo, inicio: x, fim: x, duracaoMin: eng.duracaoEtapa(p, e, null, config), cargaOperador: e.cargaOperador ?? 1);
+      _concluirOps([o], agora);
+    }
+  }
+
   /// Conclui o que vem antes da impressão, inicia a impressão de cada pedido, uma depois da outra na [m], e reencaixa
   /// o resto da agenda. Pedido de fora da tira que não estava programado continua sem programar.
-  void _moverParaImpressao(Tira t, Maquina? m) {
-    final agora = agoraMs(), meus = [for (final b in t.blocos) ?ped(b.pedidoId)], ids = {for (final p in meus) p.id};
+  /// Pedido que já foi numa das [outras] ganha uma impressão a mais, só do tamanho do bloco: a primeira fica como está.
+  void _moverParaImpressao(Tira t, Maquina? m, List<Tira> outras) {
+    final foram = {for (final x in outras) if (x.enviada) for (final b in x.blocos) b.pedidoId};
+    final agora = agoraMs(), meus = [for (final b in t.blocos) if (!foram.contains(b.pedidoId)) ?ped(b.pedidoId)], ids = {for (final p in meus) p.id};
     final imp = {for (final p in meus) p.id: _etapaImpressao(p)?.id};
     for (final p in meus) {
       _concluirEtapas(p, etapas.takeWhile((e) => e.id != imp[p.id] && imp[p.id] != null), agora);
     }
-    // o motor acha o lugar: só a impressão destes pedidos, em volta do que já está fixo na agenda
-    final r = eng.programar(
-        eng.Estado(
-          config: config,
-          operadores: operadores,
-          maquinas: maquinas.where((x) => x.tipo != 'impressora' || x.id == m?.id).toList(),
-          etapas: etapas,
-          pedidos: [
-            for (final p in pedidos) if (!ids.contains(p.id) && opsDoPedido(p.id).isNotEmpty && p.status != 'orcamento') p.copy()..status = 'concluido',
-            for (final (i, p) in meus.indexed)
-              p.copy()
-                ..prioridade = i
-                ..liberadoEm = null
-                ..etapasPuladas = [for (final e in etapas) if (e.id != imp[p.id]) e.id],
-          ],
-          ops: ops.where((o) => imp[o.pedidoId] != o.etapaId).toList(),
-          itensEstoque: [],
-          movimentos: [],
-        ),
-        agora);
-    for (final o in r.ops.where((o) => imp[o.pedidoId] == o.etapaId)) {
+    for (final o in _acharLugar(meus, m, agora)) {
       put(Col.ops, o
+        ..status = 'em_andamento'
+        ..inicioReal = agora);
+    }
+    for (final b in t.blocos.where((b) => foram.contains(b.pedidoId))) {
+      final p = ped(b.pedidoId), e = _etapaImpressao(p);
+      if (p == null || m == null || e == null) continue;
+      final o = _acharLugar([p], m.copy()..tempos = Tempos(setupMin: _minutosDoBloco(b, m)), agora, extra: true).firstOrNull;
+      if (o == null) {
+        toast('A reimpressão de ${p.codigo} não coube na agenda da impressora.');
+        continue;
+      }
+      put(Col.ops, Op.fromJson({...o.toJson(), 'id': _idReimpressao(p, e, t)})
         ..status = 'em_andamento'
         ..inicioReal = agora);
     }
@@ -322,29 +402,63 @@ extension MontagemState on AppState {
     _programar(estado.comPedidos([for (final p in pedidos) if (ids.contains(p.id) || opsDoPedido(p.id).isNotEmpty) p]), 'A tira ${t.codigo} foi para a impressão.');
   }
 
-  /// Impressões de uma tira ainda na máquina que já passaram da hora e têm outra da mesma tira depois. Só a última pode
-  /// estar atrasada: sem isto o motor esticaria todas até agora, uma por cima da outra.
+  /// O motor acha o lugar da impressão destes pedidos na [m], em volta do que já está fixo na agenda.
+  /// [extra] = impressão a mais: as que o pedido já tem também ficam no lugar.
+  List<Op> _acharLugar(List<Pedido> meus, Maquina? m, int agora, {bool extra = false}) {
+    final ids = {for (final p in meus) p.id}, imp = {for (final p in meus) p.id: _etapaImpressao(p)?.id};
+    const outro = '~'; // dono emprestado das operações que não mudam de lugar
+    final r = eng.programar(
+        eng.Estado(
+          config: config,
+          operadores: operadores,
+          maquinas: [for (final x in maquinas) if (x.tipo != 'impressora') x, ?m],
+          etapas: etapas,
+          pedidos: [
+            if (extra) Pedido(id: outro, codigo: '', status: 'concluido', criadoEm: 0),
+            for (final p in pedidos) if (!ids.contains(p.id) && opsDoPedido(p.id).isNotEmpty && p.status != 'orcamento') p.copy()..status = 'concluido',
+            for (final (i, p) in meus.indexed)
+              p.copy()
+                ..status = 'novo'
+                ..prioridade = i
+                ..liberadoEm = null
+                ..etapasPuladas = [for (final e in etapas) if (e.id != imp[p.id]) e.id],
+          ],
+          ops: extra ? [for (final o in ops) ids.contains(o.pedidoId) ? (o.copy()..pedidoId = outro) : o] : ops.where((o) => imp[o.pedidoId] != o.etapaId).toList(),
+          itensEstoque: [],
+          movimentos: [],
+        ),
+        agora);
+    return r.ops.where((o) => imp[o.pedidoId] == o.etapaId).toList();
+  }
+
+  /// Impressões de tira ainda na máquina que já passaram da hora e têm outra depois na mesma impressora. Só a última
+  /// pode estar atrasada: sem isto o motor esticaria todas até agora, uma por cima da outra.
   Set<String> _jaPassouNaTira(int agora) {
-    final out = <String>{};
-    for (final t in tiras.where((t) => t.enviada && !t.impressa && !t.reimpressao)) {
-      final l = [
-        for (final b in t.blocos) for (final o in opsDoPedido(b.pedidoId)) if (o.recursoTipo == 'impressora' && o.status == 'em_andamento') o
-      ]..sort((a, b) => a.fim.compareTo(b.fim));
+    final out = <String>{}, naFila = <String?, Map<String, Op>>{};
+    for (final t in tiras.where((t) => t.enviada && !t.impressa)) {
+      for (final b in t.blocos) {
+        for (final o in opsDoPedido(b.pedidoId)) {
+          if (o.recursoTipo == 'impressora' && o.status == 'em_andamento') (naFila[o.maquinaId] ??= {})[o.id] = o;
+        }
+      }
+    }
+    for (final m in naFila.values) {
+      final l = m.values.toList()..sort((a, b) => a.fim.compareTo(b.fim));
       out.addAll([for (final o in l.take(max(0, l.length - 1))) if (o.fim <= agora) o.id]);
     }
     return out;
   }
 
-  /// Pedido impresso e todo separado: conclui tudo até a prensa, uma vez só.
-  Future<void> _avancar(Tira t) async {
-    final feitos = <String>[], agora = agoraMs();
-    for (final b in t.blocos) {
-      final p = ped(b.pedidoId);
-      if (p == null || !p.ativo || !prontoParaAvancar(t, p.id) || (tira(t.id)?.avancados.contains(p.id) ?? true)) continue;
-      feitos.add(p.id);
+  /// Pedido impresso e todo separado, em todas as tiras dele: conclui tudo até a prensa, uma vez só.
+  Future<void> _avancar(Iterable<String> ids) async {
+    final feitos = <String>{}, agora = agoraMs();
+    for (final id in ids) {
+      final p = ped(id);
+      if (p == null || !p.ativo || !prontoParaAvancar(p, mockup(id), config, tiras)) continue;
+      feitos.add(id);
       final i = etapas.indexWhere((e) => e.id == _etapaImpressao(p)?.id), f = etapas.indexWhere((e) => e.recursoTipo == 'prensa', max(0, i));
       if (i >= 0) _concluirEtapas(p, etapas.take(f < 0 ? etapas.length : f), agora);
-      final prontas = {for (final o in opsDoPedido(p.id)) if (o.status == 'concluida') o.etapaId};
+      final prontas = {for (final o in opsDoPedido(id)) if (o.status == 'concluida') o.etapaId};
       final falta = etapas.where((e) => !p.etapasPuladas.contains(e.id) && !prontas.contains(e.id)).firstOrNull;
       if (falta == null) {
         toast(_concluirPedido(p, agora));
@@ -353,8 +467,12 @@ extension MontagemState on AppState {
         toast('${p.codigo} separado. Próxima etapa: ${falta.nome}.');
       }
     }
-    final atual = tira(t.id);
-    if (feitos.isNotEmpty && atual != null) await _gravarTira(atual.com(avancados: [...atual.avancados, ...feitos]));
+    // marca em todas de uma vez, antes de esperar o banco: outro toque não avança de novo
+    await Future.wait([
+      for (final t in tiras.where((t) => t.enviada && !t.reimpressao).toList())
+        if ([for (final b in t.blocos) if (feitos.contains(b.pedidoId) && !t.avancados.contains(b.pedidoId)) b.pedidoId] case final l when l.isNotEmpty)
+          _gravarTira(t.com(avancados: [...t.avancados, ...l]))
+    ]);
   }
 
   // ---------------------------------------------------------------- arte

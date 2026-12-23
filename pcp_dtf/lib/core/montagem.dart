@@ -19,15 +19,19 @@ AvisoDpi avisoDpi(double dpi) => dpi.round() < 200 ? AvisoDpi.vermelho : dpi.rou
 /// Uma estampa num tamanho. Todas as peças do item ficam na mesma posição (em pé ou deitadas).
 class ItemMontagem {
   final String nome; // "Frente · PP e P"
+  final String chave; // a estampa no pedido: "Frente", ou "Frente#2" se o nome repete
+  final Map<String, int> tamanhos; // quantas de cada tamanho; vazio = pedido sem grade
   final String? artePath;
   final int larguraMm, alturaMm, qtd, pxLargura, pxAltura;
-  const ItemMontagem({required this.nome, this.artePath, required this.larguraMm, required this.alturaMm, required this.qtd, this.pxLargura = 0, this.pxAltura = 0});
+  const ItemMontagem({required this.nome, this.chave = '', this.tamanhos = const {}, this.artePath, required this.larguraMm, required this.alturaMm, required this.qtd, this.pxLargura = 0, this.pxAltura = 0});
   bool get semArte => artePath == null;
   int get areaMm2 => larguraMm * alturaMm;
   double get dpi => dpiDe(pxLargura, larguraMm / 10);
   AvisoDpi get aviso => semArte || pxLargura <= 0 ? AvisoDpi.ok : avisoDpi(dpi);
   factory ItemMontagem.fromJson(Map<String, dynamic> j) => ItemMontagem(
       nome: toS(j['nome']),
+      chave: toS(j['chave']),
+      tamanhos: {if (j['tamanhos'] is Map) for (final e in (j['tamanhos'] as Map).entries) e.key.toString(): toI(e.value)},
       artePath: toSn(j['artePath']),
       larguraMm: toI(j['larguraMm']),
       alturaMm: toI(j['alturaMm']),
@@ -35,7 +39,7 @@ class ItemMontagem {
       pxLargura: toI(j['pxLargura']),
       pxAltura: toI(j['pxAltura']));
   Map<String, dynamic> toJson() =>
-      {'nome': nome, 'artePath': artePath, 'larguraMm': larguraMm, 'alturaMm': alturaMm, 'qtd': qtd, 'pxLargura': pxLargura, 'pxAltura': pxAltura};
+      {'nome': nome, 'chave': chave, 'tamanhos': tamanhos, 'artePath': artePath, 'larguraMm': larguraMm, 'alturaMm': alturaMm, 'qtd': qtd, 'pxLargura': pxLargura, 'pxAltura': pxAltura};
 }
 
 /// Cada logo vira um item por faixa de tamanho: no tamanho em que não cabe, sai na largura máxima daquele tamanho.
@@ -44,8 +48,9 @@ class ItemMontagem {
 List<ItemMontagem> itensDoPedido(Pedido p, Mockup? m, Config c) {
   final grade = p.grade.isNotEmpty ? p.grade : (m?.grade ?? const <String, int>{});
   final usaGrade = grade.isNotEmpty && grade.values.fold(0, (s, n) => s + n) == p.pecas;
-  final out = <ItemMontagem>[];
+  final out = <ItemMontagem>[], vistos = <String, int>{};
   for (final a in p.aplicacoes) {
+    final vez = vistos[a.local] = (vistos[a.local] ?? 0) + 1;
     var path = a.artePath, pw = a.pxLargura, ph = a.pxAltura;
     if (path == null) {
       final l = m?.logos.where((l) => kNomeFace[l.face] == a.local).firstOrNull;
@@ -64,7 +69,9 @@ List<ItemMontagem> itensDoPedido(Pedido p, Mockup? m, Config c) {
     if (faixas.isEmpty) faixas[w0] = const [];
     for (final MapEntry(key: w, value: ts) in faixas.entries) {
       out.add(ItemMontagem(
-          nome: [a.local.isEmpty ? 'Estampa' : a.local, if (ts.isNotEmpty) ts.join(', ')].join(' · '),
+          nome: _nomeItem(a.local, ts),
+          chave: vez == 1 ? a.local : '${a.local}#$vez',
+          tamanhos: {for (final t in ts) t: grade[t]!},
           artePath: path,
           larguraMm: w,
           alturaMm: altura(w),
@@ -75,6 +82,60 @@ List<ItemMontagem> itensDoPedido(Pedido p, Mockup? m, Config c) {
   }
   return out;
 }
+
+String _nomeItem(String local, Iterable<String> ts) => [local.isEmpty ? 'Estampa' : local, if (ts.isNotEmpty) ts.join(', ')].join(' · ');
+
+/// O que ainda precisa ir para o filme: o pedido inteiro menos as estampas boas das tiras já enviadas. Pedido que
+/// cresceu e estampa com defeito aparecem aqui. Conta por estampa e tamanho da camiseta, não pela largura: mudar o
+/// limite de largura nos ajustes não faz reimprimir o que já saiu.
+List<ItemMontagem> itensFaltando(Pedido p, Mockup? m, Config c, Iterable<Tira> tiras) {
+  final itens = itensDoPedido(p, m, c), boas = <String, Map<String, int>>{}; // estampa -> tamanho ('' = sem grade) -> quantas
+  void soma(String chave, String t, int n) => (boas[chave] ??= {})[t] = (boas[chave]![t] ?? 0) + n;
+  var enviado = false;
+  for (final t in tiras.where((t) => t.enviada && !t.reimpressao)) {
+    for (final b in t.blocos.where((b) => b.pedidoId == p.id)) {
+      enviado = true;
+      for (final (i, it) in b.itens.indexed) {
+        var ruins = t.defeitosDe(p.id, i);
+        for (final e in (it.tamanhos.isEmpty ? {'': it.qtd} : it.tamanhos).entries) {
+          final r = min(ruins, e.value);
+          ruins -= r;
+          soma(it.chave, e.key, e.value - r);
+        }
+      }
+    }
+  }
+  if (!enviado) return itens;
+  final falta = [for (final i in itens) {...(i.tamanhos.isEmpty ? {'': i.qtd} : i.tamanhos)}];
+  // primeiro o mesmo tamanho; depois, sem grade de um dos lados, qualquer um serve
+  for (final igual in [true, false]) {
+    for (final (k, i) in itens.indexed) {
+      final tem = boas[i.chave];
+      if (tem == null) continue;
+      for (final t in falta[k].keys) {
+        for (final x in tem.keys) {
+          if (igual ? x != t : x.isNotEmpty && t.isNotEmpty) continue;
+          final n = min(tem[x]!, falta[k][t]!);
+          tem[x] = tem[x]! - n;
+          falta[k][t] = falta[k][t]! - n;
+        }
+      }
+    }
+  }
+  return [
+    for (final (k, i) in itens.indexed)
+      if (falta[k].values.fold(0, (s, n) => s + n) case final n when n > 0)
+        () {
+          final ts = {for (final e in falta[k].entries) if (e.key.isNotEmpty && e.value > 0) e.key: e.value};
+          return ItemMontagem(
+              nome: _nomeItem(i.chave.replaceFirst(RegExp(r'#\d+$'), ''), ts.keys), chave: i.chave, tamanhos: ts, artePath: i.artePath, larguraMm: i.larguraMm, alturaMm: i.alturaMm, qtd: n, pxLargura: i.pxLargura, pxAltura: i.pxAltura);
+        }()
+  ];
+}
+
+/// Estampas que ainda faltam de um pedido que já foi para o RIP. 0 = nada falta, ou ele nunca foi.
+int faltaReimprimir(Pedido p, Mockup? m, Config c, Iterable<Tira> tiras) =>
+    tiras.any((t) => t.enviada && !t.reimpressao && t.tem(p.id)) ? itensFaltando(p, m, c, tiras).fold(0, (s, i) => s + i.qtd) : 0;
 
 // ---------------------------------------------------------------- parâmetros
 /// Tudo que muda o desenho da tira. Vai salvo dentro dela, para o arquivo sair igual depois.
@@ -260,11 +321,12 @@ bool _cabe(int w, int h, ParamsMontagem c) => w <= c.larguraMm && h <= c.alturaM
 
 String _assinatura(List<ItemMontagem> itens, ParamsMontagem c) => [
       c.larguraMm, c.folgaMm, c.faixaMm, c.alturaMaxFileira, //
-      for (final i in itens) '${i.nome}|${i.artePath}|${i.larguraMm}x${i.alturaMm}|${i.qtd}|${i.pxLargura}x${i.pxAltura}',
+      for (final i in itens) '${i.nome}|${i.artePath}|${i.larguraMm}x${i.alturaMm}|${i.qtd}|${i.tamanhos}|${i.pxLargura}x${i.pxAltura}',
     ].join(';');
 
-Bloco blocoDoPedido(Pedido p, Mockup? m, Config c) {
-  final itens = itensDoPedido(p, m, c), pr = ParamsMontagem.de(c), r = montarBloco(itens, pr);
+/// O bloco do pedido, só com o que ainda não saiu nas [tiras] enviadas.
+Bloco blocoDoPedido(Pedido p, Mockup? m, Config c, [Iterable<Tira> tiras = const []]) {
+  final itens = itensFaltando(p, m, c, tiras), pr = ParamsMontagem.de(c), r = montarBloco(itens, pr);
   return Bloco(
     pedidoId: p.id,
     codigo: p.codigo,
@@ -330,15 +392,16 @@ Bloco semEstoque(Bloco b) => b.com(
     itens: b.itens.where((i) => i.qtd > 0).toList(), fileiras: [for (final f in b.fileiras) Fileira(f.yMm, f.alturaMm, f.pecas.where((p) => !p.estoque).toList())]);
 
 // ---------------------------------------------------------------- fila
-/// Quem entra na tira: pedido aprovado e aberto, que imprime e ainda não foi impresso nem está em tira enviada.
+/// Quem entra na tira: pedido aprovado e aberto, que imprime e ainda não foi impresso. O que já foi em tira enviada
+/// só volta se faltar estampa (o pedido cresceu ou saiu com defeito).
 /// Prazo mais perto primeiro (os vencidos ficam no topo), empate pelo código; sem prazo no fim.
-List<Pedido> filaMontagem(Estado e, List<Tira> tiras) {
-  final enviados = {for (final t in tiras) if (t.enviada) for (final b in t.blocos) b.pedidoId};
+List<Pedido> filaMontagem(Estado e, List<Tira> tiras, [Mockup? Function(String id)? mockup]) {
+  final enviados = {for (final t in tiras) if (t.enviada && !t.reimpressao) for (final b in t.blocos) b.pedidoId};
   final etapas = {for (final x in e.etapas) if (x.recursoTipo == 'impressora') x.id};
   final impressos = {for (final o in e.ops) if (etapas.contains(o.etapaId) && o.status != 'planejada') o.pedidoId};
   final l = [
     for (final p in e.pedidos)
-      if (p.ativo && !p.orcamentoPendente && p.pecas > 0 && !enviados.contains(p.id) && !impressos.contains(p.id) && (etapas.isEmpty || etapas.any((x) => !p.etapasPuladas.contains(x)))) p
+      if (p.ativo && !p.orcamentoPendente && p.pecas > 0 && (enviados.contains(p.id) ? faltaReimprimir(p, mockup?.call(p.id), e.config, tiras) > 0 : !impressos.contains(p.id)) && (etapas.isEmpty || etapas.any((x) => !p.etapasPuladas.contains(x)))) p
   ];
   return l
     ..sort((a, b) {
@@ -375,6 +438,7 @@ class Tira implements Doc {
   final String? origemId, origemPedaco; // reimpressão do "Falhou aqui"
   final int? enviadaEm, impressaEm;
   final Map<String, int> separadas; // pedido -> peças já separadas (na tira original)
+  final Map<String, List<int>> defeitos; // pedido -> estampas estragadas de cada item do bloco: saem de novo na próxima tira
   final List<String> avancados; // pedidos que já seguiram para a próxima etapa
   // previsto x real, guardados desde o primeiro dia (a tela fica para a v2)
   final int previstoMm;
@@ -395,6 +459,7 @@ class Tira implements Doc {
     this.enviadaEm,
     this.impressaEm,
     this.separadas = const {},
+    this.defeitos = const {},
     this.avancados = const [],
     this.previstoMm = 0,
     this.previstoMin = 0,
@@ -406,6 +471,12 @@ class Tira implements Doc {
   int get inicioBlocosMm => params.margemMm + params.testeBicosMm;
   int get alturaMm => inicioBlocosMm + blocos.fold<int>(0, (s, b) => s + b.alturaMm) + params.margemMm;
   int get pecas => blocos.fold(0, (s, b) => s + b.pecas);
+  bool tem(String pid) => blocos.any((b) => b.pedidoId == pid);
+  int defeitosDe(String pid, int item) => defeitos[pid]?.elementAtOrNull(item) ?? 0;
+  int totalDefeitos(String pid) => defeitos[pid]?.fold<int>(0, (s, n) => s + n) ?? 0;
+
+  /// Estampas do pedido que dá para separar nesta tira: todas menos as estragadas.
+  int boas(String pid) => blocos.where((b) => b.pedidoId == pid).fold(0, (s, b) => s + b.pecas) - totalDefeitos(pid);
 
   /// Onde começa cada bloco (a faixa dele).
   List<int> get iniciosMm {
@@ -437,6 +508,7 @@ class Tira implements Doc {
     int? enviadaEm,
     int? impressaEm,
     Map<String, int>? separadas,
+    Map<String, List<int>>? defeitos,
     List<String>? avancados,
     int? previstoMm,
     double? previstoMin,
@@ -457,6 +529,7 @@ class Tira implements Doc {
         enviadaEm: enviadaEm ?? this.enviadaEm,
         impressaEm: impressaEm ?? this.impressaEm,
         separadas: separadas ?? this.separadas,
+        defeitos: defeitos ?? this.defeitos,
         avancados: avancados ?? this.avancados,
         previstoMm: previstoMm ?? this.previstoMm,
         previstoMin: previstoMin ?? this.previstoMin,
@@ -478,6 +551,7 @@ class Tira implements Doc {
         enviadaEm: toIn(j['enviadaEm']),
         impressaEm: toIn(j['impressaEm']),
         separadas: {if (j['separadas'] is Map) for (final e in (j['separadas'] as Map).entries) e.key.toString(): toI(e.value)},
+        defeitos: {if (j['defeitos'] is Map) for (final e in (j['defeitos'] as Map).entries) e.key.toString(): [if (e.value is List) for (final n in e.value as List) toI(n)]},
         avancados: [if (j['avancados'] is List) for (final x in j['avancados'] as List) x.toString()],
         previstoMm: toI(j['previstoMm']),
         previstoMin: toD(j['previstoMin']),
@@ -499,6 +573,7 @@ class Tira implements Doc {
         'enviadaEm': enviadaEm,
         'impressaEm': impressaEm,
         'separadas': separadas,
+        'defeitos': defeitos,
         'avancados': avancados,
         'previstoMm': previstoMm,
         'previstoMin': previstoMin,
@@ -526,17 +601,17 @@ class PropostaTira {
 
 /// Compara o rascunho salvo com a fila de agora. O bloco que não mudou é reaproveitado como está (com as peças de
 /// estoque já aprovadas); só o que mudou é montado de novo.
-PropostaTira proporTira(Tira? salvo, List<Pedido> fila, Mockup? Function(String id) mockup, Config c) {
+PropostaTira proporTira(Tira? salvo, List<Pedido> fila, Mockup? Function(String id) mockup, Config c, {List<Tira> enviadas = const []}) {
   final pr = ParamsMontagem.de(c), atual = salvo ?? Tira(id: kRascunho, params: pr);
   final antes = {for (final b in atual.blocos) b.pedidoId: b};
   final adiados = [for (final p in fila) if (atual.adiados.contains(p.id)) p.id];
   final blocos = <Bloco>[], mud = <MudancaBloco>[];
   for (final p in fila) {
     if (adiados.contains(p.id)) continue;
-    final b = antes[p.id], igual = b != null && b.assinatura == _assinatura(itensDoPedido(p, mockup(p.id), c), pr);
+    final b = antes[p.id], igual = b != null && b.assinatura == _assinatura(itensFaltando(p, mockup(p.id), c, enviadas), pr);
     final n = igual
         ? Bloco(pedidoId: b.pedidoId, codigo: p.codigo, cliente: p.cliente, prazo: p.prazo, assinatura: b.assinatura, alturaMm: b.alturaMm, itens: b.itens, fileiras: b.fileiras, problemas: b.problemas)
-        : blocoDoPedido(p, mockup(p.id), c);
+        : blocoDoPedido(p, mockup(p.id), c, enviadas);
     blocos.add(n);
     if (b == null) {
       mud.add(MudancaBloco(TipoMudanca.entrou, p.id, p.codigo, 0, n.alturaMm));
@@ -638,11 +713,19 @@ Tira refazerDesde(Tira t, String nome) {
 }
 
 // ---------------------------------------------------------------- separação e histórico
-/// O pedido [pid] já foi todo separado nesta tira?
-bool separado(Tira t, String pid) => (t.separadas[pid] ?? 0) >= t.blocos.where((b) => b.pedidoId == pid).fold(0, (s, b) => s + b.pecas);
+/// As estampas boas do pedido [pid] nesta tira já foram todas separadas?
+bool separado(Tira t, String pid) => (t.separadas[pid] ?? 0) >= t.boas(pid);
 
-/// Tira impressa e todas as peças do pedido separadas: ele pode ir para a próxima etapa.
-bool prontoParaAvancar(Tira t, String pid) => t.impressa && !t.reimpressao && separado(t, pid) && !t.avancados.contains(pid);
+/// Todas as tiras do pedido impressas (as reimpressões também), as estampas separadas e nenhuma faltando: ele pode ir
+/// para a próxima etapa. false também quando ele já foi.
+bool prontoParaAvancar(Pedido p, Mockup? m, Config c, List<Tira> tiras) {
+  final minhas = tiras.where((t) => t.enviada && t.tem(p.id)), originais = minhas.where((t) => !t.reimpressao);
+  return originais.any((t) => !t.avancados.contains(p.id)) && minhas.every((t) => t.impressa) && originais.every((t) => separado(t, p.id)) && faltaReimprimir(p, m, c, tiras) == 0;
+}
+
+/// Número da próxima tira enviada, para o id dela: dois aparelhos com a mesma lista chegam ao mesmo número, e o banco
+/// só aceita o primeiro. Não usa a data: os relógios podem estar diferentes.
+String idProximaTira(Iterable<Tira> tiras) => 'tira-${tiras.fold(0, (m, t) => max(m, int.tryParse(t.id.startsWith('tira-') ? t.id.substring(5) : '') ?? 0)) + 1}';
 
 class SemanaMontagem {
   final int inicio; // segunda-feira, 00:00
@@ -651,6 +734,7 @@ class SemanaMontagem {
   Iterable<Tira> get _originais => tiras.where((t) => !t.reimpressao);
   int get pedidos => {for (final t in _originais) for (final b in t.blocos) b.pedidoId}.length;
   int get pecas => _originais.fold(0, (s, t) => s + t.pecas);
+  int get defeitos => _originais.fold(0, (s, t) => s + t.defeitos.keys.fold(0, (x, pid) => x + t.totalDefeitos(pid)));
   int get previstoMm => _originais.fold(0, (s, t) => s + t.previstoMm);
   int get reimpressoMm => tiras.where((t) => t.reimpressao).fold(0, (s, t) => s + t.previstoMm);
 }

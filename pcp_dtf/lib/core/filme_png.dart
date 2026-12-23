@@ -258,15 +258,16 @@ class _Arte implements _Fonte {
       }
     }
     for (var o = 0; o < _l.length; o += 4) {
-      final a = acc[o + 3], ai = min(255, (a + .5).floor());
-      if (ai == 0) {
+      // borda dura: o RIP põe branco embaixo de todo meio-tom, e ele aparece como contorno em volta da arte
+      final a = acc[o + 3];
+      if (a < 127.5) {
         _l[o] = _l[o + 1] = _l[o + 2] = _l[o + 3] = 0;
         continue;
       }
       _l[o] = min(255, (acc[o] / a + .5).floor());
       _l[o + 1] = min(255, (acc[o + 1] / a + .5).floor());
       _l[o + 2] = min(255, (acc[o + 2] / a + .5).floor());
-      _l[o + 3] = ai;
+      _l[o + 3] = 255;
     }
     return _l;
   }

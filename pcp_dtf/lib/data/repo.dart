@@ -56,6 +56,12 @@ class SemEspaco implements Exception {
   String toString() => 'O espaço deste navegador para a demonstração acabou. Exclua orçamentos antigos ou use um logo menor.';
 }
 
+/// O id já existe: outro aparelho gravou antes.
+class JaExiste implements Exception {
+  @override
+  String toString() => 'Outro aparelho gravou primeiro.';
+}
+
 abstract class Repo {
   /// Usuário logado (null = tela de login).
   Usuario? get usuario;
@@ -68,6 +74,9 @@ abstract class Repo {
   /// Lista viva da coleção: mapa id -> documento.
   Stream<Map<String, Map<String, dynamic>>> ouvir(String col);
   Future<void> salvar(String col, String id, Map<String, dynamic> doc);
+
+  /// Só grava se o [id] ainda não existe; senão lança [JaExiste]. Quem decide é o banco.
+  Future<void> criar(String col, String id, Map<String, dynamic> doc);
   Future<void> apagar(String col, String id);
 
   /// Arquivos dos mockups (logo original, PNG tratado e prévia). Devolve o próprio [path].
@@ -154,6 +163,16 @@ class SupabaseRepo implements Repo {
   @override
   Future<void> salvar(String col, String id, Map<String, dynamic> doc) =>
       sb.from(col).upsert({'id': id, 'data': doc, 'updated_at': DateTime.now().toUtc().toIso8601String()});
+
+  @override
+  Future<void> criar(String col, String id, Map<String, dynamic> doc) async {
+    try {
+      await sb.from(col).insert({'id': id, 'data': doc, 'updated_at': DateTime.now().toUtc().toIso8601String()});
+    } on PostgrestException catch (e) {
+      if (e.code == '23505') throw JaExiste(); // chave repetida
+      rethrow;
+    }
+  }
 
   @override
   Future<void> apagar(String col, String id) => sb.from(col).delete().eq('id', id);
@@ -258,6 +277,9 @@ class LocalRepo implements Repo {
 
   @override
   Future<void> salvar(String col, String id, Map<String, dynamic> doc) => _gravar(col, id, jsonDecode(jsonEncode(doc)) as Map<String, dynamic>);
+
+  @override
+  Future<void> criar(String col, String id, Map<String, dynamic> doc) => _col(col).containsKey(id) ? Future.error(JaExiste()) : salvar(col, id, doc);
 
   @override
   Future<void> apagar(String col, String id) => _gravar(col, id, null);

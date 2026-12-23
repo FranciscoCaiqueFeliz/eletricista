@@ -64,13 +64,13 @@ O bloqueio vale no próprio banco (RLS): mesmo que alguém tente ler as tabelas 
 
 ## 3. Montagem do filme
 
-1. **Tira de agora:** entra todo pedido aberto que ainda não foi impresso, do prazo mais perto para o mais longe. Orçamento só entra depois do **Aprovar**. Quando algo muda, a aba mostra a diferença; ela só vale depois de **Aplicar**.
+1. **Tira de agora:** entra todo pedido aberto que ainda não foi impresso, do prazo mais perto para o mais longe. Pedido que já foi para o RIP volta só com as estampas que faltam: as que entraram depois ou as marcadas com defeito. Orçamento só entra depois do **Aprovar**. Quando algo muda, a aba mostra a diferença; ela só vale depois de **Aplicar**.
 2. **SEM ARTE:** pedido feito à mão sem PNG trava o envio. Um sócio anexa o PNG, ou o pedido fica para a próxima tira.
 3. **Enviar ao RIP:** trava a tira, conclui a etapa de arte e inicia a impressão dos pedidos na programação, reencaixando as outras operações já programadas. Depois disso a tira não muda mais: os arquivos saem sempre das posições salvas, e não saem se o logo mudou ou sumiu.
-4. **Enviadas:** baixe cada pedaço pelo nome que aparece no RIP. **Falhou aqui** cria uma tira nova só do pedaço escolhido em diante.
-5. **Separação:** com a tira marcada como impressa e todas as peças do pedido contadas, ele segue sozinho para a prensa.
+4. **Enviadas:** baixe cada pedaço pelo nome que aparece no RIP. **Falhou aqui** cria uma tira nova só do pedaço escolhido em diante e reserva o tempo dela na agenda da impressora. Se dois aparelhos enviarem ao mesmo tempo, o banco aceita só o primeiro e o outro recebe um aviso.
+5. **Separação:** com todas as tiras do pedido marcadas como impressas (as reimpressões também), as estampas contadas e nenhuma faltando, ele segue sozinho para a prensa. **Defeito** tira a estampa estragada da conta e a põe na próxima tira.
 
-**Formato de saída** (em Máquinas e tempos, sem mexer no código): DPI, tamanho máximo do pedaço, cor da faixa entre pedidos, espelhar e começo do nome do arquivo. O padrão é PNG de 300 DPI com fundo transparente e pedaços de até 1 m. Ajuste quando souber como o RIP da T3170 recebe o branco. A mudança vale para as próximas tiras; as enviadas guardam o formato delas.
+**Formato de saída** (em Máquinas e tempos, sem mexer no código): DPI, tamanho máximo do pedaço, cor da faixa entre pedidos, espelhar e começo do nome do arquivo. O arquivo não tem meio-transparência: abaixo de 50% o ponto some, acima sai cheio. Assim o RIP não põe branco sob a borda; em troca, sombra suave e degradê que some no fundo ficam com corte seco, e a prévia já mostra assim. O padrão é PNG de 300 DPI com fundo transparente e pedaços de até 1 m. Ajuste quando souber como o RIP da T3170 recebe o branco. A mudança vale para as próximas tiras; as enviadas guardam o formato delas.
 Ali também ficam a folga entre artes (10 mm, mínimo 6) e a largura máxima da estampa de M a XG (28,5 cm).
 
 ## 4. Gerar o app para instalar

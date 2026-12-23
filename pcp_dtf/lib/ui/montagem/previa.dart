@@ -145,6 +145,9 @@ class _TrechoPainter extends CustomPainter {
     canvas.restore();
   }
 
+  /// A mesma borda dura do arquivo: abaixo de 50% some, acima sai cheio. Sombra suave aparece aqui como vai imprimir.
+  static const _bordaDura = ColorFilter.matrix([1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 255, -127.5 * 255]);
+
   void _peca(Canvas canvas, Bloco b, PecaMontada x, Rect r) {
     final path = b.itens[x.item].artePath, im = path == null ? null : artes.de(path);
     if (im == null) {
@@ -155,7 +158,9 @@ class _TrechoPainter extends CustomPainter {
         _escreve(canvas, t, r.center - Offset(t.width, t.height) * (f / 2), r.width - 6);
       }
     } else {
-      final fonte = Rect.fromLTWH(0, 0, im.width.toDouble(), im.height.toDouble()), tinta = Paint()..filterQuality = ui.FilterQuality.medium;
+      final fonte = Rect.fromLTWH(0, 0, im.width.toDouble(), im.height.toDouble()), tinta = Paint()
+        ..filterQuality = ui.FilterQuality.medium
+        ..colorFilter = _bordaDura;
       if (x.girada) {
         // 90° no sentido do relógio, como no arquivo
         canvas.save();

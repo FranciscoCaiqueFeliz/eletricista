@@ -276,7 +276,7 @@ class _SeparadorState extends State<_Separador> {
   bool _gravando = false;
   Timer? _espera;
 
-  int get total => widget.b.pecas;
+  int get total => widget.t.boas(widget.b.pedidoId);
   int get n => _local ?? widget.t.separadas[widget.b.pedidoId] ?? 0;
 
   void _por(int v) {
@@ -304,6 +304,42 @@ class _SeparadorState extends State<_Separador> {
     if (mounted) setState(() {});
   }
 
+  Future<void> _defeito() async {
+    // a contagem que ainda não foi gravada vai antes, para não brigar com o defeito
+    _espera?.cancel();
+    await _gravar();
+    if (!mounted) return;
+    final b = widget.b, ns = [for (var i = 0; i < b.itens.length; i++) widget.t.defeitosDe(b.pedidoId, i)], antes = [...ns];
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => StatefulBuilder(
+        builder: (c, set) => AlertDialog(
+          scrollable: true,
+          title: const Text('Quantas saíram com defeito?'),
+          content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text('${b.codigo}: as estampas marcadas entram de novo na próxima tira.'),
+            for (final (i, it) in b.itens.indexed)
+              if (it.qtd > 0) ...[
+                const SizedBox(height: 14),
+                Text('${it.nome} · ${cm(it.larguraMm)} × ${cm(it.alturaMm)} cm', style: const TextStyle(fontWeight: FontWeight.w600)),
+                const SizedBox(height: 6),
+                Row(children: [
+                  BotaoPasso(icone: Icons.remove, rotulo: 'Menos um defeito em ${it.nome}', onPasso: ns[i] > 0 ? () => set(() => ns[i]--) : null),
+                  Expanded(child: Text('${ns[i]} de ${it.qtd}', textAlign: TextAlign.center, style: Tema.numero(24))),
+                  BotaoPasso(icone: Icons.add, rotulo: 'Mais um defeito em ${it.nome}', onPasso: ns[i] < it.qtd ? () => set(() => ns[i]++) : null),
+                ]),
+              ],
+          ]),
+          actions: [
+            TextButton(style: TextButton.styleFrom(minimumSize: const Size(48, 48)), onPressed: () => Navigator.pop(c, false), child: const Text('Voltar')),
+            FilledButton(onPressed: ns.toString() == antes.toString() ? null : () => Navigator.pop(c, true), child: const Text('Salvar defeitos')),
+          ],
+        ),
+      ),
+    );
+    if (ok == true) await ocupar(widget.s, 'Salvando…', () => widget.s.marcarDefeitos(widget.t.id, b.pedidoId, ns));
+  }
+
   @override
   void dispose() {
     // saiu da tela antes de gravar: grava mesmo assim
@@ -315,6 +351,8 @@ class _SeparadorState extends State<_Separador> {
   @override
   Widget build(BuildContext context) {
     final b = widget.b, tudo = n >= total, seguiu = widget.t.avancados.contains(b.pedidoId);
+    final ruins = widget.t.totalDefeitos(b.pedidoId), aberto = widget.s.ped(b.pedidoId)?.ativo ?? false;
+    final espera = aberto && tudo ? widget.s.esperaDoPedido(b.pedidoId) : null;
     return Container(
       margin: const EdgeInsets.only(top: 10),
       padding: const EdgeInsets.only(top: 10),
@@ -360,6 +398,17 @@ class _SeparadorState extends State<_Separador> {
           const SizedBox(width: 8),
           OutlinedButton(onPressed: tudo || seguiu ? null : () => _por(total), child: const Text('Todas')),
         ]),
+        if (espera != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(espera, style: const TextStyle(color: Tema.aviso, fontWeight: FontWeight.w600, height: 1.35))),
+        if (aberto)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              style: TextButton.styleFrom(minimumSize: const Size(48, 48), foregroundColor: Tema.ruim, padding: const EdgeInsets.symmetric(horizontal: 4)),
+              onPressed: _defeito,
+              icon: const Icon(Icons.report_outlined),
+              label: Text(ruins == 0 ? 'Defeito' : 'Defeito: $ruins'),
+            ),
+          ),
       ]),
     );
   }

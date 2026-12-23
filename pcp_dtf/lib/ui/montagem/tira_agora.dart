@@ -349,6 +349,7 @@ class _CartaoBloco extends StatelessWidget {
                 Text(b.cliente, style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w600)),
                 const SizedBox(height: 2),
                 Text('${metros(b.alturaMm)} · ${plural(b.pecas, 'estampa', 'estampas')}', style: const TextStyle(fontWeight: FontWeight.w600)),
+                if (s.faltamNoFilme(b.pedidoId) > 0) const Text('Só o que falta: o resto deste pedido já foi para o RIP.', style: TextStyle(color: Tema.ciano, height: 1.35)),
               ]),
             ),
           ]),

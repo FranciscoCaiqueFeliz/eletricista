@@ -28,6 +28,7 @@ class HistoricoMontagem extends StatelessWidget {
             NumCard(titulo: 'Reimpresso', valor: metros(x.reimpressoMm), cor: x.reimpressoMm > 0 ? Tema.aviso : null),
             NumCard(titulo: 'Pedidos', valor: '${x.pedidos}'),
             NumCard(titulo: 'Estampas', valor: '${x.pecas}'),
+            if (x.defeitos > 0) NumCard(titulo: 'Com defeito', valor: '${x.defeitos}', cor: Tema.aviso),
           ]),
         ]);
       },

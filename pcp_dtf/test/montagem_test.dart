@@ -317,6 +317,62 @@ void main() {
     });
   });
 
+  group('o que falta', () {
+    Tira enviada(Pedido p, {String id = 'tira-1', Config? c, Map<String, List<int>> defeitos = const {}, String? origem}) =>
+        Tira(id: id, status: 'enviada', params: ParamsMontagem.de(c ?? cfg), blocos: [blocoDoPedido(p, null, c ?? cfg)], defeitos: defeitos, origemId: origem);
+    List<(String, int)> falta(Pedido p, List<Tira> ts, [Config? c]) => [for (final i in itensFaltando(p, null, c ?? cfg, ts)) (i.nome, i.qtd)];
+
+    test('conta por estampa e tamanho; reimpressão não soma', () {
+      final p = ped('1', [ap('Costas', 30, 40), ap('Frente', 9, 9)], 5, grade: {'PP': 2, 'M': 3}), t = enviada(p);
+      expect(falta(p, []), [('Costas · PP', 2), ('Costas · M', 3), ('Frente · PP, M', 5)]);
+      expect(falta(p, [t]), isEmpty);
+      expect(falta(p.copy()..pecas = 7..grade = {'PP': 2, 'M': 3, 'G': 2}, [t]), [('Costas · G', 2), ('Frente · G', 2)]);
+      // trocou o tamanho sem mudar o total: a grande não serve no lugar da PP
+      expect(falta(p.copy()..grade = {'PP': 3, 'M': 2}, [t]), [('Costas · PP', 1), ('Frente · PP', 1)]);
+      expect(falta(p.copy()..pecas = 6, [t]), [('Costas', 1), ('Frente', 1)]); // grade diferente do total
+      expect(falta(p, [t, enviada(p, id: 'tira-2', origem: 'tira-1')]), isEmpty);
+      expect(falta(p.copy()..pecas = 10..grade = {'PP': 4, 'M': 6}, [t, enviada(p, id: 'tira-2', origem: 'tira-1')]).map((x) => x.$2), [2, 3, 5]);
+    });
+
+    test('mudar o limite de largura não faz reimprimir; estampa nova no pedido entra', () {
+      final p = ped('1', [ap('Costas', 30, 40)], 3, grade: {'M': 3}), t = enviada(p);
+      expect(falta(p, [t], cfg.copy()..montagem.larguraMaxCm = 26), isEmpty);
+      expect(falta(p.copy()..aplicacoes = [ap('Costas', 30, 40), ap('Manga', 8, 8)], [t]), [('Manga · M', 3)]);
+    });
+
+    test('defeito volta só na estampa certa, mesmo com o nome repetido; vai e volta do JSON', () {
+      final p = ped('1', [ap('Frente', 9, 9), ap('Frente', 20, 20)], 4), t = Tira.fromJson(enviada(p, defeitos: {'1': [1, 0]}).toJson());
+      expect([for (final i in itensFaltando(p, null, cfg, [t])) (i.nome, i.larguraMm, i.qtd)], [('Frente', 90, 1)]);
+      expect([for (final i in itensFaltando(p, null, cfg, [t.com(defeitos: {'1': [0, 2]})])) (i.nome, i.larguraMm, i.qtd)], [('Frente', 200, 2)]);
+      expect((t.boas('1'), t.totalDefeitos('1')), (7, 1));
+    });
+
+    test('id da próxima tira não depende do dia nem da ordem', () {
+      final p = ped('1', [ap('Frente', 9, 9)], 1);
+      expect([idProximaTira([]), idProximaTira([enviada(p, id: 'tira-10'), enviada(p, id: 'tira-9'), enviada(p, id: 'rascunho')])], ['tira-1', 'tira-11']);
+    });
+  });
+
+  test('borda dura: nenhum pixel semitransparente no arquivo, nem girado ou redimensionado', () async {
+    // alfa em rampa da esquerda para a direita, cor cheia
+    final im = img.Image(width: 256, height: 200, numChannels: 4);
+    for (final p in im) {
+      p.setRgba(200, 30, 60, p.x);
+    }
+    final c = cfg.copy()..montagem.saida.dpi = 72;
+    for (final (w, h) in [(20.0, 15.6), (5.0, 3.9), (40.0, 31.3)]) {
+      final p = ped('1', [Aplicacao('Costas', w, h, artePath: 'a', pxLargura: 256, pxAltura: 200)], 2);
+      final png = img.encodePng(im), t = fecharTira(tiraDe([p], c), [], id: 't', agora: agora, hashes: {'a': sha256Hex(png)});
+      for (var i = 0; i < t.pedacos.length; i++) {
+        final r = img.decodePng(await gerarPedaco(t, i, {'a': png}))!;
+        expect({for (final x in r) x.a.toInt()}, {0, 255});
+        final tinta = [for (final x in r) if ((x.r - 200).abs() < 3 && (x.g - 30).abs() < 3 && x.a == 255) x].length;
+        final total = [for (final b in t.blocos) for (final f in b.fileiras) for (final q in f.pecas) mmPx(q.larguraMm, 72) * mmPx(q.alturaMm, 72)];
+        if (t.pedacos.length == 1) expect(tinta / total.fold(0, (s, x) => s + x), closeTo(.5, .02)); // metade da rampa
+      }
+    }
+  });
+
   test('histórico por semana separa a reimpressão', () {
     final p = ParamsMontagem.de(cfg);
     Tira t(String id, DateTime d, {String? o}) => Tira(id: id, status: 'enviada', params: p, enviadaEm: d.millisecondsSinceEpoch, previstoMm: 1000, origemId: o);

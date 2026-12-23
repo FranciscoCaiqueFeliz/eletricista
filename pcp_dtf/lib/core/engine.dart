@@ -514,7 +514,11 @@ ResultadoProgramacao programar(Estado e, int agora) {
   for (final p in ordemPedidos(e.pedidos)) {
     if (!p.ativo) continue; // concluído, cancelado ou ainda orçamento
     final puladas = p.etapasPuladas.toSet();
-    final fixasDoPedido = {for (final f in fixas.where((f) => f.pedidoId == p.id)) f.etapaId: f};
+    // a mesma etapa pode ter mais de uma operação (reimpressão): vale a que termina por último
+    final fixasDoPedido = <String, Op>{};
+    for (final f in fixas.where((f) => f.pedidoId == p.id)) {
+      if (f.fim >= (fixasDoPedido[f.etapaId]?.fim ?? f.fim)) fixasDoPedido[f.etapaId] = f;
+    }
     final liberado = parseYmd(p.liberadoEm);
     int? prevFim;
     for (var i = 0; i < etapas.length; i++) {
@@ -705,7 +709,7 @@ List<Conflito> validar(Estado e) {
     porPed.putIfAbsent(op.pedidoId, () => []).add(op);
   }
   porPed.forEach((_, lista) {
-    lista.sort((a, b) => a.seq.compareTo(b.seq));
+    lista.sort((a, b) => a.seq != b.seq ? a.seq.compareTo(b.seq) : a.inicio.compareTo(b.inicio));
     int? maxFim;
     Op? anterior;
     for (final op in lista) {

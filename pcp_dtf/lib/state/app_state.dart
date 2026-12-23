@@ -184,7 +184,7 @@ class AppState extends ChangeNotifier {
 
   String nomeOp(Op o) {
     final p = ped(o.pedidoId), et = etp(o.etapaId);
-    return '${p?.codigo ?? '?'} · ${et?.nome ?? o.etapaId} · ${p?.cliente ?? ''}';
+    return '${p?.codigo ?? '?'} · ${et?.nome ?? o.etapaId}${switch (reimpressaoDaOp(o)) { (final t, _) => ' (tira ${t.codigo})', null => '' }} · ${p?.cliente ?? ''}';
   }
 
   /// Atrasos, faltas de material e fim previsto dos pedidos em aberto.
@@ -322,7 +322,7 @@ class AppState extends ChangeNotifier {
       final m = maq(maquinaId);
       if (m != null && m.tipo == o.recursoTipo) {
         if (m.id != o.maquinaId && p != null && et != null) {
-          o.duracaoMin = eng.duracaoEtapa(p, et, m, config);
+          o.duracaoMin = switch (reimpressaoDaOp(o)) { (_, final b) => _minutosDoBloco(b, m), null => eng.duracaoEtapa(p, et, m, config) };
           o.cargaOperador = et.cargaOperador ?? m.cargaOperador;
         }
         o.maquinaId = m.id;
@@ -376,7 +376,8 @@ class AppState extends ChangeNotifier {
     final p = ped(o0.pedidoId);
     var msg = 'Concluído: ${nomeOp(o0)}. ${frase('concluir', nomeOperador, now % 9)}';
     if (p != null && opsDoPedido(p.id).every((x) => x.status == 'concluida')) {
-      msg = _concluirPedido(p, now);
+      final falta = faltamNoFilme(p.id);
+      msg = falta == 0 ? _concluirPedido(p, now) : '${p.codigo} continua aberto: ${falta == 1 ? 'falta 1 estampa' : 'faltam $falta estampas'} para imprimir na Montagem.';
     }
     toast(msg);
   }
@@ -427,6 +428,7 @@ class AppState extends ChangeNotifier {
             antigo.prioridade != d.prioridade ||
             antigo.prazo != d.prazo);
     put(Col.pedidos, d);
+    if (antigo != null && _jaFoi(d.id)) unawaited(_avancar([d.id])); // diminuiu para o que já está separado
     final prod = produto(d.produtoId);
     if (socio && d.status != 'orcamento' && prod != null && prod.precoPara(d.pecas) > 0 && !finVendas.any((v) => v.id == d.id)) {
       put(Col.finVendas, FinVenda(id: d.id, precoUnit: prod.precoPara(d.pecas)));

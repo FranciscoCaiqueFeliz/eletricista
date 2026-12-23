@@ -232,7 +232,7 @@ void main() {
       s.aplicarProposta();
       await espera();
       expect(posicoes(s.tira(t.id)!), antes);
-      expect([for (final b in s.tira(kRascunho)!.blocos) b.pedidoId], ['3']);
+      expect([for (final b in s.tira(kRascunho)!.blocos) '${b.pedidoId}: ${b.pecas}'], ['1: 31', '3: 4']); // do 1, só as que faltam
       await fim(s);
       final (s2, _) = await abrir(limpa: false); // como ficou no banco
       expect(posicoes(s2.tira(t.id)!), antes);
@@ -374,13 +374,13 @@ void main() {
       expect(await deNovo(), png);
     });
 
-    test('Falhou aqui: tira nova só do pedaço em diante; original e PCP iguais', () async {
+    test('Falhou aqui: tira nova só do pedaço em diante, com lugar na agenda; original e impressão dela iguais', () async {
       final (s, repo) = await abrir();
       await pedido(s, '1', pecas: 8, prazo: 1);
       await pedido(s, '2', pecas: 8, prazo: 2);
       final t = await enviar(s);
       expect(t.pedacos.length, greaterThan(1));
-      String pcp() => jsonEncode([for (final p in s.pedidos) p.toJson(), for (final o in s.ops) o.toJson(), s.tira(t.id)!.toJson(), s.tira(kRascunho)!.toJson()]);
+      String pcp() => jsonEncode([for (final p in s.pedidos) p.toJson(), for (final id in ['1', '2']) op(s, id, 'impressao')!.toJson(), s.tira(t.id)!.toJson(), s.tira(kRascunho)!.toJson()]);
       final antes = pcp(), corte = t.pedacos[1];
       repo.naoSalva = Col.tiras;
       expect((await s.falhouAqui(t.id, corte.nome), s.tiras.length), (null, 2));
@@ -392,9 +392,24 @@ void main() {
       expect(fileiras(n).length, lessThan(fileiras(t).length));
       expect((pcp(), n.enviada, n.origemId, n.origemPedaco, n.previstoMin < t.previstoMin), (antes, true, t.id, corte.nome, true));
       expect(await s.gerarArquivo(n.id, n.pedacos.first.nome), isNotNull);
-      // a contagem é na original; reimpressão impressa não avança pedido
+      // um lugar na impressora por pedido refeito, depois das impressões normais e sem conflito
+      List<Op> extras() => [for (final o in s.ops) if (s.reimpressaoDaOp(o)?.$1.id == n.id) o];
+      expect({for (final o in extras()) o.pedidoId}, {for (final b in n.blocos) b.pedidoId});
+      final fimNormal = [for (final id in ['1', '2']) op(s, id, 'impressao')!.fim].reduce((a, b) => a > b ? a : b);
+      expect([for (final o in extras()) (o.status, o.maquinaId, o.inicio >= fimNormal, o.duracaoMin > 0)], everyElement(('em_andamento', 'imp1', true, true)));
+      semConflito(s);
+      s.programar(); // programar de novo não some com ela, e a cura espera por ela
+      semConflito(s);
+      expect(extras().length, n.blocos.length);
+      expect(op(s, '2', 'cura')!.inicio, greaterThanOrEqualTo(extras().firstWhere((o) => o.pedidoId == '2').fim));
+      // a contagem é na original; o pedido só segue com as duas tiras impressas
       expect(await s.separar(n.id, '2', 8), isFalse);
-      expect((await s.marcarImpressa(n.id), op(s, '2', 'impressao')!.status), (true, 'em_andamento'));
+      expect(await s.separar(t.id, '2', 8), isTrue);
+      await s.marcarImpressa(t.id);
+      expect([op(s, '2', 'impressao')!.status, s.tira(t.id)!.avancados, s.esperaDoPedido('2')], ['concluida', [], contains(n.codigo)]);
+      expect(await s.marcarImpressa(n.id), isTrue);
+      expect([for (final o in extras()) o.status], everyElement('concluida'));
+      expect([op(s, '2', 'recorte')!.status, s.tira(t.id)!.avancados], ['concluida', ['2']]);
       await fim(s);
     });
 
@@ -427,6 +442,130 @@ void main() {
       semConflito(s);
       expect([for (final id in ['1', '2']) (s.ped(id)!.status, st(id, 'recorte'), st(id, 'prensagem'))], everyElement(('em_producao', 'concluida', 'planejada')));
       await fim(s);
+    });
+
+    test('pedido que cresceu depois do envio: as novas vão na próxima tira e ele espera por elas', () async {
+      final (s, _) = await abrir(diaTodo: true);
+      await pedido(s, '1', pecas: 9);
+      final t1 = await enviar(s);
+      expect(fila(s), isEmpty);
+      s.salvarPedido(s.ped('1')!.copy()..pecas = 40);
+      await espera();
+      expect([fila(s), s.propostaTira().nova.pecas, s.faltamNoFilme('1')], [['1'], 31, 31]);
+      // 9 de 9 separadas, mas o pedido não está completo
+      await s.marcarImpressa(t1.id);
+      await s.separar(t1.id, '1', 9);
+      expect([s.tira(t1.id)!.avancados, op(s, '1', 'recorte')!.status, s.esperaDoPedido('1')], [[], 'planejada', contains('31')]);
+      final t2 = await enviar(s);
+      expect([t2.pecas, fila(s), s.faltamNoFilme('1')], [31, [], 0]);
+      final extra = s.ops.singleWhere((o) => s.reimpressaoDaOp(o) != null);
+      expect((extra.status, s.reimpressaoDaOp(extra)!.$2.pecas), ('em_andamento', 31));
+      semConflito(s);
+      await s.marcarImpressa(t2.id);
+      await s.separar(t2.id, '1', 30);
+      expect(op(s, '1', 'recorte')!.status, 'planejada');
+      await s.separar(t2.id, '1', 31);
+      expect([op(s, '1', 'recorte')!.status, s.tira(t1.id)!.avancados, s.tira(t2.id)!.avancados], ['concluida', ['1'], ['1']]);
+      semConflito(s);
+      // cresceu de novo, já na prensa: nem concluir as etapas à mão fecha o pedido sem as que faltam
+      s.salvarPedido(s.ped('1')!.copy()..pecas = 41);
+      for (final o in s.opsDoPedido('1').toList()) {
+        s.concluirOp(o.id);
+      }
+      expect((s.ped('1')!.status, msgs.last.contains('falta 1 estampa')), ('em_producao', true));
+      // voltou ao que já saiu e está separado: nada mais falta
+      s.salvarPedido(s.ped('1')!.copy()..pecas = 40);
+      expect([fila(s), s.faltamNoFilme('1')], [[], 0]);
+      await fim(s);
+    });
+
+    test('pedido que diminuiu para o que já está separado segue sozinho', () async {
+      final (s, _) = await abrir();
+      await pedido(s, '1', pecas: 4);
+      final t = await enviar(s);
+      s.salvarPedido(s.ped('1')!.copy()..pecas = 6);
+      await s.marcarImpressa(t.id);
+      await s.separar(t.id, '1', 4);
+      expect(s.tira(t.id)!.avancados, isEmpty);
+      s.salvarPedido(s.ped('1')!.copy()..pecas = 4);
+      await espera();
+      expect((s.tira(t.id)!.avancados.single, op(s, '1', 'recorte')!.status), ('1', 'concluida'));
+      await fim(s);
+    });
+
+    test('Defeito: sai da conta, volta na próxima tira, e o pedido espera a nova', () async {
+      final (s, repo) = await abrir(diaTodo: true);
+      await pedido(s, '1', pecas: 5);
+      final t = await enviar(s);
+      await s.marcarImpressa(t.id);
+      await s.separar(t.id, '1', 4);
+      repo.naoSalva = Col.tiras;
+      expect((await s.marcarDefeitos(t.id, '1', [1]), s.tira(t.id)!.totalDefeitos('1')), (false, 0));
+      repo.naoSalva = null;
+      expect(await s.marcarDefeitos(t.id, '1', [1]), isTrue);
+      expect([s.tira(t.id)!.boas('1'), s.tira(t.id)!.separadas, s.tira(t.id)!.avancados, fila(s), s.propostaTira().nova.pecas], [4, {'1': 4}, [], ['1'], 1]);
+      expect(posicoes(s.tira(t.id)!), posicoes(t)); // a tira enviada não muda
+      final n = await enviar(s);
+      expect((n.pecas, n.reimpressao, s.ops.where((o) => s.reimpressaoDaOp(o)?.$1.id == n.id).length), (1, false, 1));
+      semConflito(s);
+      // a nova também saiu ruim
+      await s.marcarImpressa(n.id);
+      await s.marcarDefeitos(n.id, '1', [1]);
+      expect((s.faltamNoFilme('1'), s.tira(n.id)!.avancados.length), (1, 0));
+      final n2 = await enviar(s);
+      await s.marcarImpressa(n2.id);
+      expect(s.tira(t.id)!.avancados, isEmpty);
+      await s.separar(n2.id, '1', 1);
+      expect([for (final x in [t, n, n2]) s.tira(x.id)!.avancados], everyElement(['1']));
+      expect(op(s, '1', 'recorte')!.status, 'concluida');
+      await fim(s);
+    });
+
+    test('Defeito marcado por engano: voltar a zero libera; reimpressão e pedido encerrado não aceitam', () async {
+      final (s, _) = await abrir();
+      await pedido(s, '1');
+      final t = await enviar(s);
+      await s.marcarImpressa(t.id);
+      await s.marcarDefeitos(t.id, '1', [1]);
+      await s.separar(t.id, '1', 3);
+      expect(s.tira(t.id)!.avancados, isEmpty);
+      await s.marcarDefeitos(t.id, '1', [0]);
+      expect((s.tira(t.id)!.avancados.length, fila(s).length), (0, 0));
+      await s.separar(t.id, '1', 4);
+      expect(s.tira(t.id)!.avancados, ['1']);
+      final r = (await s.falhouAqui(t.id, t.pedacos.first.nome))!;
+      expect(await s.marcarDefeitos(r.id, '1', [1]), isFalse);
+      s.cancelarPedido('1');
+      expect((await s.marcarDefeitos(t.id, '1', [1]), msgs.last.contains('encerrado')), (false, true));
+      await fim(s);
+    });
+
+    test('dois aparelhos ao mesmo tempo: só um envia, e só um refaz', () async {
+      final (a, banco) = await abrir();
+      await pedido(a, '1', pecas: 8);
+      a.aplicarProposta();
+      await espera();
+      final lento = _RepoLento(await SharedPreferences.getInstance(), banco), b = AppState(lento)..onToast = msgs.add;
+      await espera();
+      lento.parado = true; // o que o outro grava ainda não chegou aqui
+      String tudo() => jsonEncode([for (final p in b.pedidos) p.toJson(), for (final o in b.ops) o.toJson(), for (final t in b.tiras) t.toJson()]);
+      final antes = tudo(), ts = [await a.enviarTira(), await b.enviarTira()];
+      expect([ts[0] != null, ts[1], msgs.any((m) => m.contains('Outro aparelho')), tudo() == antes], [true, null, true, true]);
+      lento.volta();
+      await pedido(a, '2', prazo: 9);
+      expect([for (final s in [a, b]) (s.tiras.where((t) => t.enviada).length, s.ops.where((o) => o.etapaId == 'impressao').length, fila(s).join())], everyElement((1, 1, '2')));
+
+      final t = ts[0]!, pedaco = t.pedacos.last.nome;
+      lento.parado = true;
+      final rs = await Future.wait([b.falhouAqui(t.id, pedaco), a.falhouAqui(t.id, pedaco)]);
+      expect(rs.nonNulls.length, 1);
+      expect((await banco.ouvir(Col.tiras).first).values.where((t) => t['origemId'] != null).length, 1);
+      // com a lista em dia, o outro aparelho envia normalmente
+      lento.volta();
+      await pedido(a, '3', prazo: 9);
+      expect((await enviar(b)).codigo, endsWith('-3'));
+      await fim(b);
+      await fim(a);
     });
 
     test('contador que o banco recusou volta ao valor gravado', () async {
@@ -530,4 +669,26 @@ class _RepoFalho extends LocalRepo {
   Stream<Map<String, Map<String, dynamic>>> ouvir(String col) => naoLe.contains(col) ? Stream.error('sem internet') : super.ouvir(col);
   @override
   Future<void> salvar(String col, String id, Map<String, dynamic> doc) => col == naoSalva ? Future.error('sem internet') : super.salvar(col, id, doc);
+}
+
+/// Outro aparelho no mesmo [banco]; [parado] = as novidades não chegam nele.
+class _RepoLento extends LocalRepo {
+  final LocalRepo banco;
+  bool parado = false;
+  _RepoLento(super.prefs, this.banco);
+
+  /// Voltou a internet: recebe tudo o que perdeu.
+  void volta() {
+    parado = false;
+    Col.todas.forEach(banco.ouvir);
+  }
+
+  @override
+  Stream<Map<String, Map<String, dynamic>>> ouvir(String col) => banco.ouvir(col).where((_) => !parado);
+  @override
+  Future<void> salvar(String col, String id, Map<String, dynamic> doc) => banco.salvar(col, id, doc);
+  @override
+  Future<void> criar(String col, String id, Map<String, dynamic> doc) => banco.criar(col, id, doc);
+  @override
+  Future<Uint8List?> baixarArquivo(String path) => banco.baixarArquivo(path);
 }
