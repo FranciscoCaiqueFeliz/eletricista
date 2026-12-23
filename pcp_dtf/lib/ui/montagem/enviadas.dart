@@ -37,11 +37,12 @@ class _TirasEnviadasState extends State<TirasEnviadas> {
   }
 
   Future<void> _falhou(Tira t, Pedaco p) async {
-    final r = refazerDesde(t, p.nome);
+    final r = refazerDesde(t, p.nome), velhos = [for (final b in r.blocos) if (s.logosTrocados(r, b.pedidoId).isNotEmpty) b.codigo];
     final ok = await confirmar(
         context,
         'Refazer a partir de ${p.nome}?\n\nVão ser impressos de novo ${metros(r.alturaMm)}: ${r.blocos.map((b) => b.codigo).join(', ')}. '
-        'Sai uma tira nova, com arquivos novos. Esta não muda.',
+        'Sai uma tira nova, com arquivos novos. Esta não muda.'
+        '${velhos.isEmpty ? '' : '\n\nAtenção: ${velhos.join(', ')} trocou de logo. Aqui sai de novo o logo antigo; o novo vai em “Tira de agora”.'}',
         sim: 'Refazer ${metros(r.alturaMm)}',
         nao: 'Voltar');
     if (!ok) return;
@@ -55,7 +56,7 @@ class _TirasEnviadasState extends State<TirasEnviadas> {
   Widget build(BuildContext context) {
     final l = s.tiras.where((t) => t.enviada).toList()..sort((a, b) => (b.enviadaEm ?? 0).compareTo(a.enviadaEm ?? 0));
     if (l.isEmpty) return const Vazio(titulo: 'Nenhuma tira enviada', texto: 'Depois do “Enviar ao RIP”, os arquivos aparecem aqui.');
-    final abertas = _abertas ??= {widget.abrir ?? (l.where((t) => !_pronta(t)).firstOrNull ?? l.first).id};
+    final abertas = _abertas ??= {widget.abrir ?? (l.where((t) => !_pronta(s, t)).firstOrNull ?? l.first).id};
     return ListView.builder(
       controller: _rolagem,
       padding: const EdgeInsets.fromLTRB(14, 4, 14, 80),
@@ -79,7 +80,12 @@ class _TirasEnviadasState extends State<TirasEnviadas> {
 }
 
 /// Nada mais a fazer nela.
-bool _pronta(Tira t) => t.impressa && (t.reimpressao || t.blocos.every((b) => separado(t, b.pedidoId)));
+bool _pronta(AppState s, Tira t) => t.impressa && (t.reimpressao || t.blocos.every((b) => _separado(s, t, b)));
+
+bool _separado(AppState s, Tira t, Bloco b) {
+  final n = s.contagemDe(t, b.pedidoId);
+  return n.separadas >= n.total;
+}
 
 class _CartaoTira extends StatefulWidget {
   final AppState s;
@@ -159,7 +165,7 @@ class _CartaoTiraState extends State<_CartaoTira> {
   // ---------------------------------------------------------------- tela
   @override
   Widget build(BuildContext context) {
-    final sep = t.blocos.where((b) => separado(t, b.pedidoId)).length;
+    final sep = t.blocos.where((b) => _separado(s, t, b)).length;
     const fraco = TextStyle(fontSize: 14.5, color: Tema.textoFraco, height: 1.35);
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
@@ -276,8 +282,9 @@ class _SeparadorState extends State<_Separador> {
   bool _gravando = false;
   Timer? _espera;
 
-  int get total => widget.t.boas(widget.b.pedidoId);
-  int get n => _local ?? widget.t.separadas[widget.b.pedidoId] ?? 0;
+  ({int total, int separadas, int velhas}) get _conta => widget.s.contagemDe(widget.t, widget.b.pedidoId);
+  int get total => _conta.total;
+  int get n => _local ?? _conta.separadas;
 
   void _por(int v) {
     if (v < 0 || v > total || v == n) return;
@@ -309,7 +316,7 @@ class _SeparadorState extends State<_Separador> {
     _espera?.cancel();
     await _gravar();
     if (!mounted) return;
-    final b = widget.b, ns = [for (var i = 0; i < b.itens.length; i++) widget.t.defeitosDe(b.pedidoId, i)], antes = [...ns];
+    final b = widget.b, ns = [for (var i = 0; i < b.itens.length; i++) widget.t.defeitosDe(b.pedidoId, i)], antes = [...ns], trocados = widget.s.logosTrocados(widget.t, b.pedidoId);
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => StatefulBuilder(
@@ -323,7 +330,7 @@ class _SeparadorState extends State<_Separador> {
                 const SizedBox(height: 14),
                 Text('${it.nome} · ${cm(it.larguraMm)} × ${cm(it.alturaMm)} cm', style: const TextStyle(fontWeight: FontWeight.w600)),
                 const SizedBox(height: 6),
-                Row(children: [
+                if (trocados.contains(i)) const Text('Logo trocado depois do envio: todas saem de novo.', style: TextStyle(height: 1.35)) else Row(children: [
                   BotaoPasso(icone: Icons.remove, rotulo: 'Menos um defeito em ${it.nome}', onPasso: ns[i] > 0 ? () => set(() => ns[i]--) : null),
                   Expanded(child: Text('${ns[i]} de ${it.qtd}', textAlign: TextAlign.center, style: Tema.numero(24))),
                   BotaoPasso(icone: Icons.add, rotulo: 'Mais um defeito em ${it.nome}', onPasso: ns[i] < it.qtd ? () => set(() => ns[i]++) : null),
@@ -352,6 +359,7 @@ class _SeparadorState extends State<_Separador> {
   Widget build(BuildContext context) {
     final b = widget.b, tudo = n >= total, seguiu = widget.t.avancados.contains(b.pedidoId);
     final ruins = widget.t.totalDefeitos(b.pedidoId), aberto = widget.s.ped(b.pedidoId)?.ativo ?? false;
+    final velhas = _conta.velhas;
     final espera = aberto && tudo ? widget.s.esperaDoPedido(b.pedidoId) : null;
     return Container(
       margin: const EdgeInsets.only(top: 10),
@@ -398,6 +406,11 @@ class _SeparadorState extends State<_Separador> {
           const SizedBox(width: 8),
           OutlinedButton(onPressed: tudo || seguiu ? null : () => _por(total), child: const Text('Todas')),
         ]),
+        if (velhas > 0)
+          Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text('Logo trocado depois do envio: descarte ${velhas == 1 ? 'a estampa antiga' : 'as $velhas estampas antigas'}. Conte só as outras.',
+                  style: const TextStyle(color: Tema.ruim, fontWeight: FontWeight.w600, height: 1.35))),
         if (espera != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(espera, style: const TextStyle(color: Tema.aviso, fontWeight: FontWeight.w600, height: 1.35))),
         if (aberto)
           Align(

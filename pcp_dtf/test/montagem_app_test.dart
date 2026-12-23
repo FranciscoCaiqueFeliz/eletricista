@@ -540,6 +540,36 @@ void main() {
       await fim(s);
     });
 
+    test('logo trocado depois do envio: as novas voltam para a fila e o pedido espera por elas', () async {
+      final (s, _) = await abrir(diaTodo: true);
+      await pedido(s, '1', pecas: 4);
+      expect(await s.anexarArte('1', 0, arte(250, 300), 'x.png'), isTrue);
+      final t = await enviar(s), velho = s.ped('1')!.aplicacoes.single.artePath;
+      await s.separar(t.id, '1', 3);
+      // o mesmo PNG de novo não é troca
+      expect(await s.anexarArte('1', 0, arte(250, 300), 'x.png'), isTrue);
+      expect([fila(s), s.ped('1')!.aplicacoes.single.artePath, s.contagemDe(s.tira(t.id)!, '1').separadas], [[], velho, 3]);
+
+      expect(await s.anexarArte('1', 0, arte(250, 300, cor: 90), 'novo.png'), isTrue);
+      expect([fila(s), s.propostaTira().nova.pecas, s.faltamNoFilme('1'), msgs.last.contains('4 estampas')], [['1'], 4, 4, true]);
+      final c = s.contagemDe(s.tira(t.id)!, '1');
+      expect((c.total, c.separadas, c.velhas), (0, 0, 4));
+      await s.marcarImpressa(t.id);
+      await s.separar(t.id, '1', 4);
+      expect((s.tira(t.id)!.avancados.length, op(s, '1', 'recorte')!.status), (0, 'planejada'));
+      expect(posicoes(s.tira(t.id)!), posicoes(t)); // a tira enviada não muda, e sai igual
+      expect(await s.gerarArquivo(t.id, t.pedacos.first.nome), isNotNull);
+
+      final n = await enviar(s), novo = s.ped('1')!.aplicacoes.single.artePath;
+      expect([n.pecas, n.blocos.single.itens.single.artePath == novo, novo == velho, fila(s)], [4, true, false, []]);
+      semConflito(s);
+      await s.marcarImpressa(n.id);
+      expect(op(s, '1', 'recorte')!.status, 'planejada');
+      await s.separar(n.id, '1', 4);
+      expect([op(s, '1', 'recorte')!.status, s.tira(t.id)!.avancados, s.tira(n.id)!.avancados], ['concluida', ['1'], ['1']]);
+      await fim(s);
+    });
+
     test('dois aparelhos ao mesmo tempo: só um envia, e só um refaz', () async {
       final (a, banco) = await abrir();
       await pedido(a, '1', pecas: 8);

@@ -64,7 +64,7 @@ O bloqueio vale no próprio banco (RLS): mesmo que alguém tente ler as tabelas 
 
 ## 3. Montagem do filme
 
-1. **Tira de agora:** entra todo pedido aberto que ainda não foi impresso, do prazo mais perto para o mais longe. Pedido que já foi para o RIP volta só com as estampas que faltam: as que entraram depois ou as marcadas com defeito. Orçamento só entra depois do **Aprovar**. Quando algo muda, a aba mostra a diferença; ela só vale depois de **Aplicar**.
+1. **Tira de agora:** entra todo pedido aberto que ainda não foi impresso, do prazo mais perto para o mais longe. Pedido que já foi para o RIP volta só com as estampas que faltam: as que entraram depois, as marcadas com defeito ou as que saíram com o logo antigo, se ele foi trocado. Orçamento só entra depois do **Aprovar**. Quando algo muda, a aba mostra a diferença; ela só vale depois de **Aplicar**.
 2. **SEM ARTE:** pedido feito à mão sem PNG trava o envio. Um sócio anexa o PNG, ou o pedido fica para a próxima tira.
 3. **Enviar ao RIP:** trava a tira, conclui a etapa de arte e inicia a impressão dos pedidos na programação, reencaixando as outras operações já programadas. Depois disso a tira não muda mais: os arquivos saem sempre das posições salvas, e não saem se o logo mudou ou sumiu.
 4. **Enviadas:** baixe cada pedaço pelo nome que aparece no RIP. **Falhou aqui** cria uma tira nova só do pedaço escolhido em diante e reserva o tempo dela na agenda da impressora. Se dois aparelhos enviarem ao mesmo tempo, o banco aceita só o primeiro e o outro recebe um aviso.

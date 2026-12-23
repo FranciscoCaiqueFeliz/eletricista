@@ -23,9 +23,12 @@ void main() {
     final d = demanda(p, e.config);
     expect(d.areaCm2, 30 * (100 + 750));
     expect(d.aplicacoesTotal, 60);
-    expect(d.metrosFilme, r2(25500 / 5800 * 1.10)); // filme de 60 cm (58 úteis) + 10% de perda
-    // impressora: setup 15 + 15 min/m × 4,84 m = 87,6 -> 90
-    expect(duracaoEtapa(p, e.etapas[1], e.maquinas[0], e.config), 90);
+    // montagem em 58 cm úteis: 15 fileiras de 2 costas e 6 de 5 frentes, folga de 1 cm entre elas e faixa de 1,2 cm
+    expect(d.metrosFilme, r2((15 * 30 + 6 * 10 + 20 * 1 + 1.2) / 100));
+    // não cabe no filme: volta à estimativa por área, com 10% de perda
+    expect(demanda(p.copy()..aplicacoes = [Aplicacao('Costas', 60, 70)], e.config).metrosFilme, r2(30 * 4200 / 5800 * 1.10));
+    // impressora: setup 15 + 15 min/m × 5,31 m = 94,7 -> 95
+    expect(duracaoEtapa(p, e.etapas[1], e.maquinas[0], e.config), 95);
     // prensa: setup 10 + 1 min × 60 aplicações = 70 -> 70 (múltiplo de 5)
     expect(duracaoEtapa(p, e.etapas[4], e.maquinas[1], e.config), 70);
   });

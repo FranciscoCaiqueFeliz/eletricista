@@ -112,6 +112,9 @@ void main() {
       expect(b.problemas.single, contains('não cabe no filme'));
       expect(b.pecas, 2);
       expect(demanda(p, cfg).metrosFilme, greaterThan(0));
+      // à mão ou de orçamento, a mesma conta
+      final mao = ped('m', [Aplicacao('Costas', 30, 40)], 30);
+      expect([for (final m in [false, true]) demanda(mao.copy()..deMockup = m, cfg).metrosFilme], [9.30, 9.30]);
       expect(blocoDoPedido(ped('2', [], 5), null, cfg).problemas, isNotEmpty);
     });
 
@@ -345,6 +348,23 @@ void main() {
       expect([for (final i in itensFaltando(p, null, cfg, [t])) (i.nome, i.larguraMm, i.qtd)], [('Frente', 90, 1)]);
       expect([for (final i in itensFaltando(p, null, cfg, [t.com(defeitos: {'1': [0, 2]})])) (i.nome, i.larguraMm, i.qtd)], [('Frente', 200, 2)]);
       expect((t.boas('1'), t.totalDefeitos('1')), (7, 1));
+    });
+
+    test('logo trocado: só a estampa dele volta; a contagem parcial supõe que as contadas eram velhas', () {
+      final p = ped('1', [ap('Costas', 30, 40), ap('Frente', 9, 9)], 5), t = enviada(p);
+      final q = p.copy()..aplicacoes = [ap('Costas', 30, 40, path: 'a/nova.png'), ap('Frente', 9, 9)];
+      expect([for (final i in itensFaltando(q, null, cfg, [t])) (i.nome, i.artePath, i.qtd)], [('Costas', 'a/nova.png', 5)]);
+      (int, int, int) conta(int sep) {
+        final n = contagem(t.com(separadas: {'1': sep}), '1', q, null, cfg);
+        return (n.total, n.separadas, n.velhas);
+      }
+
+      expect([conta(0), conta(5), conta(7), conta(10)], [(5, 0, 5), (5, 0, 5), (5, 2, 5), (5, 5, 5)]);
+      // a nova foi noutra tira: nada mais falta. Voltar ao logo antigo também não reimprime o que saiu com ele
+      expect(falta(q, [t, enviada(q.copy()..aplicacoes = [q.aplicacoes.first], id: 'tira-2')]), isEmpty);
+      expect(falta(p, [t]), isEmpty);
+      // sem arte no pedido não dá para saber: não inventa reimpressão
+      expect(falta(p.copy()..aplicacoes = [Aplicacao('Costas', 30, 40), ap('Frente', 9, 9)], [t]), isEmpty);
     });
 
     test('id da próxima tira não depende do dia nem da ordem', () {

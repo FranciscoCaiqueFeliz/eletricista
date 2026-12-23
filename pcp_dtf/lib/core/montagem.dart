@@ -85,6 +85,13 @@ List<ItemMontagem> itensDoPedido(Pedido p, Mockup? m, Config c) {
 
 String _nomeItem(String local, Iterable<String> ts) => [local.isEmpty ? 'Estampa' : local, if (ts.isNotEmpty) ts.join(', ')].join(' · ');
 
+/// Itens do bloco enviado cujo logo foi trocado no pedido depois: a estampa que saiu tem a arte velha e não serve mais.
+/// [agora] = os itens do pedido hoje. Sem arte hoje, não dá para saber: fica como estava.
+Set<int> itensComLogoVelho(Bloco b, List<ItemMontagem> agora) {
+  final arte = {for (final i in agora) if (i.artePath != null) i.chave: i.artePath};
+  return {for (final (k, i) in b.itens.indexed) if (i.qtd > 0 && i.artePath != null && arte[i.chave] != null && arte[i.chave] != i.artePath) k};
+}
+
 /// O que ainda precisa ir para o filme: o pedido inteiro menos as estampas boas das tiras já enviadas. Pedido que
 /// cresceu e estampa com defeito aparecem aqui. Conta por estampa e tamanho da camiseta, não pela largura: mudar o
 /// limite de largura nos ajustes não faz reimprimir o que já saiu.
@@ -95,7 +102,9 @@ List<ItemMontagem> itensFaltando(Pedido p, Mockup? m, Config c, Iterable<Tira> t
   for (final t in tiras.where((t) => t.enviada && !t.reimpressao)) {
     for (final b in t.blocos.where((b) => b.pedidoId == p.id)) {
       enviado = true;
+      final velhos = itensComLogoVelho(b, itens);
       for (final (i, it) in b.itens.indexed) {
+        if (velhos.contains(i)) continue;
         var ruins = t.defeitosDe(p.id, i);
         for (final e in (it.tamanhos.isEmpty ? {'': it.qtd} : it.tamanhos).entries) {
           final r = min(ruins, e.value);
@@ -713,14 +722,23 @@ Tira refazerDesde(Tira t, String nome) {
 }
 
 // ---------------------------------------------------------------- separação e histórico
-/// As estampas boas do pedido [pid] nesta tira já foram todas separadas?
-bool separado(Tira t, String pid) => (t.separadas[pid] ?? 0) >= t.boas(pid);
+/// A separação do pedido nesta tira, já sem as estampas de logo trocado ([velhas], que vão para o lixo).
+/// Sem saber quais das contadas eram velhas, conta como se fossem todas: nunca dá por separada uma que não foi.
+({int total, int separadas, int velhas}) contagem(Tira t, String pid, Pedido? p, Mockup? m, Config c) {
+  final b = t.blocos.where((b) => b.pedidoId == pid).firstOrNull;
+  final velhas = b == null || p == null || !p.ativo ? 0 : itensComLogoVelho(b, itensDoPedido(p, m, c)).fold(0, (s, i) => s + b.itens[i].qtd - t.defeitosDe(pid, i));
+  final total = max(0, t.boas(pid) - velhas);
+  return (total: total, separadas: ((t.separadas[pid] ?? 0) - velhas).clamp(0, total), velhas: velhas);
+}
 
 /// Todas as tiras do pedido impressas (as reimpressões também), as estampas separadas e nenhuma faltando: ele pode ir
 /// para a próxima etapa. false também quando ele já foi.
 bool prontoParaAvancar(Pedido p, Mockup? m, Config c, List<Tira> tiras) {
   final minhas = tiras.where((t) => t.enviada && t.tem(p.id)), originais = minhas.where((t) => !t.reimpressao);
-  return originais.any((t) => !t.avancados.contains(p.id)) && minhas.every((t) => t.impressa) && originais.every((t) => separado(t, p.id)) && faltaReimprimir(p, m, c, tiras) == 0;
+  return originais.any((t) => !t.avancados.contains(p.id)) && minhas.every((t) => t.impressa) && originais.every((t) {
+    final n = contagem(t, p.id, p, m, c);
+    return n.separadas >= n.total;
+  }) && faltaReimprimir(p, m, c, tiras) == 0;
 }
 
 /// Número da próxima tira enviada, para o id dela: dois aparelhos com a mesma lista chegam ao mesmo número, e o banco

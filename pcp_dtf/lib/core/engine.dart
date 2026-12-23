@@ -96,13 +96,14 @@ class Demanda {
 }
 
 /// Área, metros de filme e nº total de aplicações de um pedido.
-/// Pedido que nasceu de orçamento usa os metros da montagem de verdade; o feito à mão, a estimativa por área com perda.
+/// Os metros são os da montagem de verdade. Só quando ela não fecha (estampa sem tamanho ou que não cabe no filme)
+/// vale a estimativa por área com perda.
 Demanda demanda(Pedido p, Config config) {
   final pecas = p.pecas;
   final soma = p.aplicacoes.fold<double>(0, (s, a) => s + a.larguraCm * a.alturaCm);
   final area = pecas * soma;
   final largura = config.filme.larguraUtilCm > 0 ? config.filme.larguraUtilCm : 58;
-  final metros = (p.deMockup ? metrosMontagem(p, config) : null) ?? r2(area / (largura * 100) * (1 + config.filme.perdaPct / 100));
+  final metros = metrosMontagem(p, config) ?? r2(area / (largura * 100) * (1 + config.filme.perdaPct / 100));
   return Demanda(area, metros, pecas * p.aplicacoes.length);
 }
 

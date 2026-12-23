@@ -271,8 +271,10 @@ extension MontagemState on AppState {
   Future<bool> separar(String tiraId, String pedidoId, int quantas) async {
     final t = _paraContar(tiraId, pedidoId);
     if (t == null) return false;
-    final n = quantas.clamp(0, t.boas(pedidoId));
-    if (n != (t.separadas[pedidoId] ?? 0) && !await _gravarTira(t.com(separadas: {...t.separadas, pedidoId: n}))) return false;
+    final c = contagemDe(t, pedidoId), n = quantas.clamp(0, c.total);
+    // contou depois da troca do logo: as velhas viram descarte de vez, mesmo que o logo antigo volte
+    final nova = c.velhas == 0 ? t : _comDefeitos(t, pedidoId, const []);
+    if ((n != c.separadas || c.velhas > 0) && !await _gravarTira(nova.com(separadas: {...t.separadas, pedidoId: n}))) return false;
     await _avancar([pedidoId]);
     return true;
   }
@@ -286,14 +288,31 @@ extension MontagemState on AppState {
       toast('Este pedido já foi encerrado. Para reimprimir, reabra ou faça um pedido novo.');
       return false;
     }
-    final itens = t.blocos.firstWhere((b) => b.pedidoId == pedidoId).itens;
-    final ns = [for (final (i, it) in itens.indexed) (quantas.elementAtOrNull(i) ?? 0).clamp(0, it.qtd)];
-    final antes = t.totalDefeitos(pedidoId), n = t.com(defeitos: {...t.defeitos, pedidoId: ns});
-    if (!await _gravarTira(n.com(separadas: {...t.separadas, pedidoId: min(t.separadas[pedidoId] ?? 0, n.boas(pedidoId))}))) return false;
-    final mais = n.totalDefeitos(pedidoId) - antes;
+    final n = _comDefeitos(t, pedidoId, quantas), c = contagemDe(t, pedidoId);
+    if (!await _gravarTira(n.com(separadas: {...t.separadas, pedidoId: min(c.separadas, n.boas(pedidoId))}))) return false;
+    final mais = n.totalDefeitos(pedidoId) - t.totalDefeitos(pedidoId) - c.velhas; // as de logo trocado já iam de novo
     if (mais > 0) toast(mais == 1 ? 'A estampa com defeito de ${p.codigo} vai de novo na próxima tira.' : '$mais estampas com defeito de ${p.codigo} vão de novo na próxima tira.');
     await _avancar([pedidoId]);
     return true;
+  }
+
+  /// Os defeitos do pedido nesta tira passam a ser [quantas] por item; as de logo trocado entram todas.
+  /// O que não vier em [quantas] fica como estava.
+  Tira _comDefeitos(Tira t, String pedidoId, List<int> quantas) {
+    final itens = t.blocos.firstWhere((b) => b.pedidoId == pedidoId).itens, velhos = logosTrocados(t, pedidoId);
+    return t.com(defeitos: {
+      ...t.defeitos,
+      pedidoId: [for (final (i, it) in itens.indexed) velhos.contains(i) ? it.qtd : (quantas.elementAtOrNull(i) ?? t.defeitosDe(pedidoId, i)).clamp(0, it.qtd)],
+    });
+  }
+
+  /// Quantas estampas separar do pedido nesta tira, quantas já foram, e quantas têm o logo de antes da troca.
+  ({int total, int separadas, int velhas}) contagemDe(Tira t, String pedidoId) => contagem(t, pedidoId, ped(pedidoId), mockup(pedidoId), config);
+
+  /// Itens do bloco cujo logo foi trocado no pedido depois do envio.
+  Set<int> logosTrocados(Tira t, String pedidoId) {
+    final p = ped(pedidoId), b = t.blocos.where((b) => b.pedidoId == pedidoId).firstOrNull;
+    return p == null || !p.ativo || b == null ? const {} : itensComLogoVelho(b, itensDoPedido(p, mockup(pedidoId), config));
   }
 
   /// Estampas que ainda não foram para o RIP, num pedido que já teve tira enviada.
@@ -308,7 +327,10 @@ extension MontagemState on AppState {
     if (n > 0) return n == 1 ? 'Falta 1 estampa: ela vai na próxima tira.' : 'Faltam $n estampas: elas vão na próxima tira.';
     final minhas = tiras.where((t) => t.enviada && t.tem(pedidoId)), t = minhas.where((t) => !t.impressa).firstOrNull;
     if (t != null) return 'Falta marcar a tira ${t.codigo} como impressa.';
-    final s = minhas.where((t) => !t.reimpressao && !separado(t, pedidoId)).firstOrNull;
+    final s = minhas.where((t) => !t.reimpressao).where((t) {
+      final n = contagemDe(t, pedidoId);
+      return n.separadas < n.total;
+    }).firstOrNull;
     return s == null ? null : 'Falta separar na tira ${s.codigo}.';
   }
 
@@ -486,14 +508,16 @@ extension MontagemState on AppState {
   }
 
   /// Recorta rente à tinta, sem mexer no fundo, e sobe. null = o motivo já apareceu.
-  Future<({String path, int largura, int altura})?> _subirArte(String pasta, Uint8List bytes, String nomeArquivo) async {
+  /// [enviadas] = SHA-256 -> arquivo: se for a mesma arte de uma tira enviada, usa o que já existe em vez de subir outro.
+  Future<({String path, int largura, int altura})?> _subirArte(String pasta, Uint8List bytes, String nomeArquivo, {Map<String, String> enviadas = const {}}) async {
     try {
       final r = await compute(_recortarArte, (bytes: bytes, maxPx: kIsWeb ? AppState.kMaxPxWeb : null));
       if (r == null) {
         toast('O arquivo $nomeArquivo não abriu ou está todo transparente. Use PNG ou JPG.');
         return null;
       }
-      return (path: await _subir(pasta, 'arte', 'png', r.png), largura: r.largura, altura: r.altura);
+      final igual = enviadas.isEmpty ? null : enviadas[await compute(sha256Hex, r.png)];
+      return (path: igual ?? await _subir(pasta, 'arte', 'png', r.png), largura: r.largura, altura: r.altura);
     } catch (e) {
       toast('Não foi possível enviar o arquivo $nomeArquivo agora. $e');
       return null;
@@ -512,7 +536,10 @@ extension MontagemState on AppState {
               : 'Informe a largura da estampa no pedido antes de anexar a arte.');
       return false;
     }
-    final r = await _subirArte(pedidoId, bytes, nomeArquivo);
+    // anexar de novo o mesmo PNG não é troca: não faz reimprimir
+    final r = await _subirArte(pedidoId, bytes, nomeArquivo, enviadas: {
+      for (final t in tiras) if (t.enviada) for (final b in t.blocos) if (b.pedidoId == pedidoId) for (final i in b.itens) ?t.hashes[i.artePath]: i.artePath!
+    });
     if (r == null) return false;
     final p = ped(pedidoId)?.copy(), a = alvo(p); // o pedido pode ter mudado enquanto subia
     try {
@@ -526,7 +553,9 @@ extension MontagemState on AppState {
       await repo.salvar(Col.pedidos, pedidoId, p!.toJson());
       _aplicarLocal(Col.pedidos, pedidoId, p.toJson());
       if (velho != null) unawaited(_apagarSemUso({velho}));
-      toast('Arte anexada ao pedido ${p.codigo}.');
+      final falta = faltamNoFilme(pedidoId);
+      toast('Arte anexada ao pedido ${p.codigo}.${falta > 0 ? ' Parte dele já tinha ido para o RIP: ${falta == 1 ? '1 estampa vai' : '$falta estampas vão'} na próxima tira.' : ''}');
+      if (_jaFoi(pedidoId)) await _avancar([pedidoId]);
       return true;
     } catch (e) {
       unawaited(_apagarSemUso({r.path}));

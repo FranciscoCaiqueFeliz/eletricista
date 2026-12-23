@@ -67,12 +67,13 @@ No fim, abra um PR para claude/nice-lovelace-creyb1 e resuma em português o que
 ### Pontos em que o brief não fecha
 
 - **9,19 m:** 30 costas de 30x40 deitadas dão uma por fileira. Com folga de 6 mm: 30×300 + 29×6 + 12 = 9.186 mm = **9,19 m**. Com a folga de 10 mm do primeiro mês: 30×300 + 29×10 + 12 = 9.302 mm = **9,30 m**. O orçamento usa a folga configurada, então hoje mostra 9,30 m.
-- **Pedido feito à mão:** um dos 63 testes (`demanda e duração seguem as fórmulas`) fixa a fórmula antiga de área para esse caso. Para ele continuar passando sem mexer, os metros da montagem valem para pedido que nasceu de orçamento; o feito à mão segue a fórmula antiga em `demanda()`. A decisão de mudar os dois é do Francisco.
+- **Pedido feito à mão:** um dos 63 testes (`demanda e duração seguem as fórmulas`) fixa a fórmula antiga de área para esse caso. Para ele continuar passando sem mexer, os metros da montagem valem para pedido que nasceu de orçamento; o feito à mão segue a fórmula antiga em `demanda()`. A decisão de mudar os dois é do Francisco (**decidido em 23/12/2026, ver o fim**).
 
 ### Decisões do Francisco depois do brief
 
 - **22/12/2026, largura máxima de M a XG: 28,5 cm** (no lugar dos 30 cm do brief). Tabela única `kLarguraMaxLogoCm`: PP 24, P 26, M a XG 28,5, com M a XG ainda configurável nos ajustes. Duas artes de 28,5 cm com folga de 10 mm ocupam exatamente os 58 cm. Efeito nas 30 costas de 30x40: com grade de M a XG a arte sai com 28,5x38, duas por fileira, e gasta **5,85 m**. Os 9,30 m (folga 10) e 9,19 m (folga 6) valem para a arte em 30x40 de verdade, sem grade ou com o limite em 30 cm.
-- **Em aberto:** o sim para o plugin oficial do Dart/Flutter e para copiar o `guillotine.dart` do panel_cutting. Nada disso foi instalado ou copiado.
+- **23/12/2026:** sim para o plugin oficial do Dart/Flutter e para copiar o `guillotine.dart`. Ainda não foram usados: o encaixe é da fase 2. (Antes estava em aberto, como segue.)
+- **Em aberto em 22/12:** o sim para o plugin oficial do Dart/Flutter e para copiar o `guillotine.dart` do panel_cutting. Nada disso foi instalado ou copiado.
 
 ### Correções de 23/12/2026 (revisão do PR #2)
 
@@ -81,3 +82,5 @@ No fim, abra um PR para claude/nice-lovelace-creyb1 e resuma em português o que
 3. **Defeito.** Marcado por estampa na separação. Reaproveita a regra 1: a estampa ruim deixa de contar e entra na próxima tira.
 4. **Reimpressão na agenda.** "Falhou aqui", estampas que faltavam e defeitos ganham uma operação própria na impressora, com o tempo só do bloco. A operação original não muda.
 5. **Dois aparelhos.** O id da tira é o próximo número da lista (`tira-12`), e a gravação só vale se ele ainda não existe. Quem perde não muda nada. Não precisa de SQL novo.
+6. **Metros da montagem em todo pedido** (decisão do Francisco). O feito à mão também usa a montagem de verdade no filme, no custo, no estoque e no tempo de impressão. A conta por área com perda só vale quando a montagem não fecha. O teste `demanda e duração seguem as fórmulas` mudou por isso: de 4,84 m para 5,31 m.
+7. **Logo trocado depois do envio.** Estampa enviada com outro arquivo de arte não conta como feita: volta à fila com o logo novo, e a tela manda descartar a antiga. Na contagem parcial, o app supõe que as já contadas eram antigas. Anexar de novo o mesmo PNG não é troca (compara o SHA-256).

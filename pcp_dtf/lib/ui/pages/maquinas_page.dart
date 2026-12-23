@@ -311,8 +311,7 @@ class _FilmeState extends State<_Filme> {
                   onChanged: (v) => setState(() { c.horizonteDias = v ?? 60; mudou = true; })),
             ]),
             const Text(
-                'Perda / espaçamento vale só para pedido feito à mão: área das estampas ÷ largura útil, mais a perda. '
-                'Pedido que nasceu no Mockup usa os metros da montagem.',
+                'O filme de todo pedido sai da montagem de verdade. Perda / espaçamento só vale quando ela não fecha (estampa que não cabe no filme): área ÷ largura útil, mais a perda.',
                 style: TextStyle(fontSize: 13)),
             if (mudou)
               Padding(
