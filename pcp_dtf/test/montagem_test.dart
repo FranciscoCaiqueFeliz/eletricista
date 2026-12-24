@@ -367,6 +367,14 @@ void main() {
       expect(falta(p.copy()..aplicacoes = [Aplicacao('Costas', 30, 40), ap('Frente', 9, 9)], [t]), isEmpty);
     });
 
+    test('trocar o PNG: uma opção por estampa com arte, na posição do pedido', () {
+      final p = ped('1', [ap('Costas', 30, 40), Aplicacao('Frente', 9, 9), ap('Costas', 20, 20), ap('', 5, 5)], 5)..grade = {'PP': 2, 'G': 3};
+      final b = blocoDoPedido(p, null, cfg);
+      expect(b.itens.length, greaterThan(4)); // Costas sai em mais de um tamanho
+      expect(estampasComArte(p, b), [(0, 'Costas'), (2, 'Costas 2'), (3, 'Estampa')]);
+      expect(estampasComArte(p, b, {for (final (k, i) in b.itens.indexed) if (i.chave == 'Costas') k}), [(2, 'Costas 2'), (3, 'Estampa')]);
+    });
+
     test('id da próxima tira não depende do dia nem da ordem', () {
       final p = ped('1', [ap('Frente', 9, 9)], 1);
       expect([idProximaTira([]), idProximaTira([enviada(p, id: 'tira-10'), enviada(p, id: 'tira-9'), enviada(p, id: 'rascunho')])], ['tira-1', 'tira-11']);

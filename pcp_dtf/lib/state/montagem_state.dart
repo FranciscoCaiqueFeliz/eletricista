@@ -554,7 +554,7 @@ extension MontagemState on AppState {
       _aplicarLocal(Col.pedidos, pedidoId, p.toJson());
       if (velho != null) unawaited(_apagarSemUso({velho}));
       final falta = faltamNoFilme(pedidoId);
-      toast('Arte anexada ao pedido ${p.codigo}.${falta > 0 ? ' Parte dele já tinha ido para o RIP: ${falta == 1 ? '1 estampa vai' : '$falta estampas vão'} na próxima tira.' : ''}');
+      toast('${antes.artePath == null ? 'Arte anexada ao' : 'Arte trocada no'} pedido ${p.codigo}.${falta > 0 ? ' Parte dele já tinha ido para o RIP: ${falta == 1 ? '1 estampa vai' : '$falta estampas vão'} na próxima tira.' : ''}');
       if (_jaFoi(pedidoId)) await _avancar([pedidoId]);
       return true;
     } catch (e) {

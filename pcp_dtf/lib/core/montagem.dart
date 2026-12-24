@@ -83,6 +83,18 @@ List<ItemMontagem> itensDoPedido(Pedido p, Mockup? m, Config c) {
   return out;
 }
 
+/// Estampas do [b] que já têm arte, para trocar o PNG: (posição no pedido, nome). Uma por estampa, não por tamanho.
+/// [menos] = itens do bloco que não contam (os que já tiveram o logo trocado).
+List<(int, String)> estampasComArte(Pedido p, Bloco b, [Set<int> menos = const {}]) {
+  final out = <(int, String)>[], vistos = <String, int>{};
+  for (final (i, a) in p.aplicacoes.indexed) {
+    final vez = vistos[a.local] = (vistos[a.local] ?? 0) + 1, nome = a.local.isEmpty ? 'Estampa' : a.local;
+    final chave = vez == 1 ? a.local : '${a.local}#$vez';
+    if (b.itens.indexed.any((x) => !menos.contains(x.$1) && x.$2.chave == chave && x.$2.qtd > 0 && !x.$2.semArte)) out.add((i, vez == 1 ? nome : '$nome $vez'));
+  }
+  return out;
+}
+
 String _nomeItem(String local, Iterable<String> ts) => [local.isEmpty ? 'Estampa' : local, if (ts.isNotEmpty) ts.join(', ')].join(' · ');
 
 /// Itens do bloco enviado cujo logo foi trocado no pedido depois: a estampa que saiu tem a arte velha e não serve mais.

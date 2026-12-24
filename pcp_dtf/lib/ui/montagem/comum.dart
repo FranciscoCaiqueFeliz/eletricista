@@ -58,6 +58,13 @@ Future<PlatformFile?> escolherPng(AppState s) async {
   }
 }
 
+/// Escolhe um PNG e põe na estampa [i] do pedido, no lugar do que estiver lá.
+Future<void> anexarPng(AppState s, String pedidoId, int i) async {
+  final arq = await escolherPng(s);
+  if (arq == null) return;
+  await ocupar(s, 'Tratando a arte…', () async => s.anexarArte(pedidoId, i, await arq.readAsBytes(), arq.name));
+}
+
 /// Artes da prévia, em tamanho de tela. Só abre a que um trecho visível pedir.
 class ArtesPrevia extends ChangeNotifier {
   static const _lado = 512, _maximo = 60;

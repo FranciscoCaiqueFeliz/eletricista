@@ -311,6 +311,18 @@ class _SeparadorState extends State<_Separador> {
     if (mounted) setState(() {});
   }
 
+  Future<void> _trocar(int i, String nome) async {
+    // a contagem que ainda não foi gravada é das estampas antigas: vai antes
+    _espera?.cancel();
+    await _gravar();
+    if (!mounted) return;
+    final b = widget.b;
+    final ok = await confirmar(
+        context, 'Trocar o PNG de $nome no ${b.codigo}?\n\nEsta tira já foi para o RIP e não muda. As estampas de $nome que saíram com a arte antiga não valem mais: elas entram de novo na próxima tira, com a arte nova.',
+        sim: 'Escolher PNG', nao: 'Voltar', perigo: false);
+    if (ok) await anexarPng(widget.s, b.pedidoId, i);
+  }
+
   Future<void> _defeito() async {
     // a contagem que ainda não foi gravada vai antes, para não brigar com o defeito
     _espera?.cancel();
@@ -413,15 +425,22 @@ class _SeparadorState extends State<_Separador> {
                   style: const TextStyle(color: Tema.ruim, fontWeight: FontWeight.w600, height: 1.35))),
         if (espera != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(espera, style: const TextStyle(color: Tema.aviso, fontWeight: FontWeight.w600, height: 1.35))),
         if (aberto)
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton.icon(
+          Wrap(spacing: 16, children: [
+            TextButton.icon(
               style: TextButton.styleFrom(minimumSize: const Size(48, 48), foregroundColor: Tema.ruim, padding: const EdgeInsets.symmetric(horizontal: 4)),
               onPressed: _defeito,
               icon: const Icon(Icons.report_outlined),
               label: Text(ruins == 0 ? 'Defeito' : 'Defeito: $ruins'),
             ),
-          ),
+            if (widget.s.socio && !widget.t.reimpressao)
+              for (final (i, nome) in estampasComArte(widget.s.ped(b.pedidoId)!, b, widget.s.logosTrocados(widget.t, b.pedidoId)))
+                TextButton.icon(
+                  style: TextButton.styleFrom(minimumSize: const Size(48, 48), padding: const EdgeInsets.symmetric(horizontal: 4)),
+                  onPressed: () => _trocar(i, nome),
+                  icon: const Icon(Icons.upload),
+                  label: Text('Trocar PNG: $nome', overflow: TextOverflow.ellipsis),
+                ),
+          ]),
       ]),
     );
   }

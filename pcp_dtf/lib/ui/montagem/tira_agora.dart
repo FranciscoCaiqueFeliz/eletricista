@@ -57,12 +57,6 @@ class _TiraDeAgoraState extends State<TiraDeAgora> {
     if (n != null && mounted) widget.onEnviada(n);
   }
 
-  Future<void> _anexar(String pedidoId, int i) async {
-    final arq = await escolherPng(s);
-    if (arq == null) return;
-    await ocupar(s, 'Tratando a arte…', () async => s.anexarArte(pedidoId, i, await arq.readAsBytes(), arq.name));
-  }
-
   void _verNaPrevia(String pedidoId) {
     setState(() => _verPrevia = true);
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -102,7 +96,7 @@ class _TiraDeAgoraState extends State<TiraDeAgora> {
           t: t,
           // sobra só entra no que já foi aplicado
           aplicado: p.atual.blocos.any((x) => x.pedidoId == t.blocos[i].pedidoId && x.assinatura == t.blocos[i].assinatura),
-          onAnexar: (k) => _anexar(t.blocos[i].pedidoId, k),
+          onAnexar: (k) => anexarPng(s, t.blocos[i].pedidoId, k),
           onVer: () => _verNaPrevia(t.blocos[i].pedidoId),
         ),
       ),
@@ -324,7 +318,7 @@ class _CartaoBloco extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final vencido = b.vencido(agoraMs()), faltam = _semArte(s.ped(b.pedidoId));
+    final vencido = b.vencido(agoraMs()), p = s.ped(b.pedidoId), faltam = _semArte(p);
     final sobras = sobrasDe(b), cabem = s.socio && sobras.isEmpty ? sobrasDe(comEstoque(b, s.config.montagem.estoque, t.params)) : '';
     const fraco = TextStyle(fontSize: 14.5, color: Tema.textoFraco, height: 1.35);
     return Card(
@@ -372,6 +366,12 @@ class _CartaoBloco extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.only(bottom: 8),
                 child: FilledButton.icon(onPressed: () => onAnexar(i), icon: const Icon(Icons.upload), label: Text('Anexar PNG: $nome', overflow: TextOverflow.ellipsis)),
+              ),
+          if (s.socio && p != null)
+            for (final (i, nome) in estampasComArte(p, b))
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: OutlinedButton.icon(onPressed: () => onAnexar(i), icon: const Icon(Icons.upload), label: Text('Trocar PNG: $nome', overflow: TextOverflow.ellipsis)),
               ),
           if (s.socio && sobras.isNotEmpty)
             Padding(padding: const EdgeInsets.only(bottom: 8), child: OutlinedButton(onPressed: () => s.usarSobras(b.pedidoId, false), child: const Text('Tirar peças de estoque'))),

@@ -156,6 +156,30 @@ void main() {
       await fim(s);
     });
 
+    test('PNG errado: troca antes de enviar, refaz a tira e só o certo vai para o RIP', () async {
+      final (s, repo) = await abrir();
+      await pedido(s, '1', w: 20, h: 5, comArte: false);
+      expect(await s.anexarArte('1', 0, arte(200, 300), 'errado.png'), isTrue);
+      s.aplicarProposta();
+      await espera();
+      final errado = s.ped('1')!.aplicacoes.single.artePath!, antes = s.tira(kRascunho)!;
+      expect([for (final (i, n) in estampasComArte(s.ped('1')!, antes.blocos.single)) (i, n)], [(0, 'Costas')]);
+
+      expect(await s.anexarArte('1', 0, arte(400, 200, cor: 90), 'certo.png'), isTrue);
+      final a = s.ped('1')!.aplicacoes.single, prop = s.propostaTira();
+      expect((a.larguraCm, a.alturaCm, a.artePath == errado, msgs.last), (20, 10, false, 'Arte trocada no pedido P-1.'));
+      expect((prop.mudancas.single.tipo, prop.nova.alturaMm < antes.alturaMm), (TipoMudanca.mudou, true));
+      expect(await s.enviarTira(), isNull); // a tira com o errado não sai: falta aplicar
+      // e dá para trocar quantas vezes precisar
+      expect(await s.anexarArte('1', 0, arte(400, 200, cor: 120), 'certo2.png'), isTrue);
+      final certo = s.ped('1')!.aplicacoes.single.artePath!;
+      final t = await enviar(s);
+      expect([for (final i in t.blocos.single.itens) i.artePath], [certo]);
+      expect(t.hashes.keys, [certo]);
+      expect(await repo.baixarArquivo(a.artePath!), isNull); // o do meio não ficou solto
+      await fim(s);
+    });
+
     test('adiado volta sozinho para a tira seguinte', () async {
       final (s, _) = await abrir();
       await pedido(s, '1');
