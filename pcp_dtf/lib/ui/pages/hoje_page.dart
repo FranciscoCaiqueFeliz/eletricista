@@ -179,7 +179,7 @@ class CartaoOp extends StatelessWidget {
     if (p == null) return const SizedBox.shrink();
     final et = s.etp(o.etapaId), m = s.maq(o.maquinaId);
     final cor = m != null ? corHex(m.cor) : Cores.manual;
-    final dem = eng.demanda(p, s.config);
+    final dem = eng.demanda(p, s.config), re = s.reimpressaoDaOp(o);
     final faltas = p.ativo ? est.faltasPedido(s.estado, p.id) : <est.Falta>[];
     final antes = s.opsDoPedido(p.id).where((x) => x.seq < o.seq && x.status != 'concluida').toList();
     final d0 = sod(agoraMs());
@@ -230,9 +230,9 @@ class CartaoOp extends StatelessWidget {
           ]), style: const TextStyle(fontSize: 18, height: 1.3)),
           const SizedBox(height: 8),
           Wrap(spacing: 6, runSpacing: 6, children: [
-            chip('${p.pecas} peças', forte: true),
+            chip(re == null ? '${p.pecas} peças' : 'Só ${re.$2.pecas} ${re.$2.pecas == 1 ? 'estampa' : 'estampas'} · tira ${re.$1.codigo}', forte: true),
             for (final a in p.aplicacoes) chip('${a.local} ${nf(a.larguraCm, 1)}×${nf(a.alturaCm, 1)} cm'),
-            if (o.recursoTipo == 'impressora' || o.etapaId == 'impressao') chip('${nf(dem.metrosFilme)} m de filme', forte: true),
+            if (o.recursoTipo == 'impressora' || o.etapaId == 'impressao') chip('${nf(re == null ? dem.metrosFilme : re.$2.alturaMm / 1000)} m de filme', forte: true),
             if (o.recursoTipo == 'prensa') chip('${dem.aplicacoesTotal} aplicações'),
           ]),
           if (p.obs.isNotEmpty)

@@ -1,4 +1,5 @@
 // Modelos de dados. Cada um vira um documento JSON no banco (coluna `data`).
+import 'mockup.dart' show kLarguraMaxLogoCm, kTamanhos;
 import 'util.dart';
 
 abstract class Doc {
@@ -43,6 +44,75 @@ class Filme {
   Map<String, dynamic> toJson() => {'larguraUtilCm': larguraUtilCm, 'perdaPct': perdaPct};
 }
 
+/// Como o arquivo sai para o RIP. Tudo aqui depende da impressora e do RIP: mude nos ajustes, sem mexer na montagem.
+class FormatoSaida {
+  int dpi, pedacoMaxMm;
+  String corMarca; // faixa entre pedidos: a cor mais escura disponível
+  bool espelhar; // só se o RIP não espelhar sozinho
+  String prefixo; // começo do nome dos pedaços
+  FormatoSaida({this.dpi = 300, this.pedacoMaxMm = 1000, this.corMarca = '#000000', this.espelhar = false, this.prefixo = 'T'});
+  factory FormatoSaida.fromJson(Map<String, dynamic> j) => FormatoSaida(
+        dpi: toI(j['dpi'], 300).clamp(72, 1440),
+        pedacoMaxMm: toI(j['pedacoMaxMm'], 1000).clamp(650, 1000),
+        corMarca: RegExp(r'^#[0-9a-fA-F]{6}$').hasMatch(toS(j['corMarca'])) ? toS(j['corMarca']) : '#000000',
+        espelhar: toB(j['espelhar']),
+        prefixo: prefixoOk(toS(j['prefixo'], 'T')),
+      );
+  static String prefixoOk(String s) {
+    final t = s.replaceAll(RegExp(r'[^A-Za-z0-9]'), '');
+    return t.isEmpty ? 'T' : t.substring(0, t.length > 8 ? 8 : t.length);
+  }
+
+  Map<String, dynamic> toJson() => {'dpi': dpi, 'pedacoMaxMm': pedacoMaxMm, 'corMarca': corMarca, 'espelhar': espelhar, 'prefixo': prefixo};
+}
+
+/// Peça fixa do estoque para ocupar sobra de filme (só entra com aprovação do sócio).
+class PecaEstoque {
+  final String id;
+  String nome;
+  double larguraCm;
+  String? artePath;
+  int pxLargura, pxAltura;
+  bool ativa;
+  PecaEstoque(this.id, this.nome, this.larguraCm, {this.artePath, this.pxLargura = 0, this.pxAltura = 0, this.ativa = true});
+  bool get pronta => ativa && artePath != null && pxLargura > 0 && pxAltura > 0 && larguraCm > 0;
+  Map<String, dynamic> toJson() =>
+      {'id': id, 'nome': nome, 'larguraCm': larguraCm, 'artePath': artePath, 'pxLargura': pxLargura, 'pxAltura': pxAltura, 'ativa': ativa};
+
+  /// Sempre as 3 fixas, na ordem.
+  static List<PecaEstoque> ler(dynamic v) {
+    final m = {for (final j in toListMap(v)) toS(j['id']): j};
+    return [
+      for (final (id, nome, cm) in const [('etiqueta', 'Etiqueta', 5.0), ('peito', 'Logo de peito', 9.0), ('amostra', 'Amostra', 7.0)])
+        PecaEstoque(id, toS(m[id]?['nome'], nome), toD(m[id]?['larguraCm'], cm),
+            artePath: toSn(m[id]?['artePath']), pxLargura: toI(m[id]?['pxLargura']), pxAltura: toI(m[id]?['pxAltura']), ativa: toB(m[id]?['ativa'], true)),
+    ];
+  }
+}
+
+/// Ajustes da montagem do filme. Medidas da montagem em milímetros inteiros.
+class AjustesMontagem {
+  int folgaMm, faixaMm, margemMm, testeBicosMm;
+  double larguraMaxCm; // M a XG; PP e P vêm de kLarguraMaxLogoCm
+  FormatoSaida saida;
+  List<PecaEstoque> estoque;
+  AjustesMontagem({this.folgaMm = 10, this.faixaMm = 12, this.margemMm = 20, this.testeBicosMm = 10, double? larguraMaxCm, FormatoSaida? saida, List<PecaEstoque>? estoque})
+      : larguraMaxCm = larguraMaxCm ?? kLarguraMaxLogoCm['M']!,
+        saida = saida ?? FormatoSaida(),
+        estoque = estoque ?? PecaEstoque.ler(null);
+  factory AjustesMontagem.fromJson(Map<String, dynamic> j) => AjustesMontagem(
+        folgaMm: toI(j['folgaMm'], 10).clamp(6, 30),
+        larguraMaxCm: toD(j['larguraMaxCm']) > 0 ? toD(j['larguraMaxCm']) : null,
+        saida: j['saida'] is Map ? FormatoSaida.fromJson(Map<String, dynamic>.from(j['saida'])) : null,
+        estoque: PecaEstoque.ler(j['estoque']),
+      ); // faixa, margem e teste de bicos são regra fixa
+  Map<String, dynamic> toJson() =>
+      {'folgaMm': folgaMm, 'larguraMaxCm': larguraMaxCm, 'saida': saida.toJson(), 'estoque': estoque.map((e) => e.toJson()).toList()};
+
+  /// Largura máxima da estampa no tamanho [tam].
+  double maxCm(String tam) => tam == 'PP' || tam == 'P' ? kLarguraMaxLogoCm[tam]! : larguraMaxCm;
+}
+
 class Config implements Doc {
   @override
   String get id => 'geral';
@@ -50,7 +120,9 @@ class Config implements Doc {
   int slotMin;
   int horizonteDias;
   Filme filme;
-  Config({required this.turno, this.slotMin = 5, this.horizonteDias = 60, required this.filme});
+  AjustesMontagem montagem;
+  Config({required this.turno, this.slotMin = 5, this.horizonteDias = 60, required this.filme, AjustesMontagem? montagem})
+      : montagem = montagem ?? AjustesMontagem();
   factory Config.padrao() => Config(
         turno: Janela(dias: [1, 2, 3, 4, 5], inicio: '08:00', fim: '17:00', pausas: [Pausa('12:00', '13:00')]),
         filme: Filme(),
@@ -63,11 +135,12 @@ class Config implements Doc {
       slotMin: toI(j['slotMin'], 5) > 0 ? toI(j['slotMin'], 5) : 5,
       horizonteDias: toI(j['horizonteDias'], 60) > 0 ? toI(j['horizonteDias'], 60) : 60,
       filme: j['filme'] is Map ? Filme.fromJson(Map<String, dynamic>.from(j['filme'])) : Filme(),
+      montagem: j['montagem'] is Map ? AjustesMontagem.fromJson(Map<String, dynamic>.from(j['montagem'])) : null,
     );
   }
   @override
   Map<String, dynamic> toJson() =>
-      {'turno': turno.toJson(), 'slotMin': slotMin, 'horizonteDias': horizonteDias, 'filme': filme.toJson()};
+      {'turno': turno.toJson(), 'slotMin': slotMin, 'horizonteDias': horizonteDias, 'filme': filme.toJson(), 'montagem': montagem.toJson()};
   Config copy() => Config.fromJson(toJson());
 }
 
@@ -190,10 +263,17 @@ class Etapa implements Doc {
 class Aplicacao {
   String local;
   double larguraCm, alturaCm;
-  Aplicacao(this.local, this.larguraCm, this.alturaCm);
-  factory Aplicacao.fromJson(Map<String, dynamic> j) =>
-      Aplicacao(toS(j['local'], 'Aplicação'), toD(j['larguraCm']), toD(j['alturaCm']));
-  Map<String, dynamic> toJson() => {'local': local, 'larguraCm': larguraCm, 'alturaCm': alturaCm};
+  String? artePath; // PNG recortado rente à tinta (Repo.baixarArquivo); null = SEM ARTE na montagem
+  int pxLargura, pxAltura; // do PNG
+  Aplicacao(this.local, this.larguraCm, this.alturaCm, {this.artePath, this.pxLargura = 0, this.pxAltura = 0});
+  factory Aplicacao.fromJson(Map<String, dynamic> j) => Aplicacao(toS(j['local'], 'Aplicação'), toD(j['larguraCm']), toD(j['alturaCm']),
+      artePath: toSn(j['artePath']), pxLargura: toI(j['pxLargura']), pxAltura: toI(j['pxAltura']));
+  Map<String, dynamic> toJson() => {
+        'local': local,
+        'larguraCm': larguraCm,
+        'alturaCm': alturaCm,
+        if (artePath != null) ...{'artePath': artePath, 'pxLargura': pxLargura, 'pxAltura': pxAltura},
+      };
 }
 
 class MaterialPedido {
@@ -234,6 +314,7 @@ class Pedido implements Doc {
   int pecas, prioridade, criadoEm;
   int? concluidoEm;
   List<Aplicacao> aplicacoes;
+  Map<String, int> grade; // tamanho -> peças; vazia no pedido feito à mão
   List<String> etapasPuladas;
   List<MaterialPedido> materiais;
   List<MarcoPedido> marcos;
@@ -248,6 +329,7 @@ class Pedido implements Doc {
     this.descricao = '',
     this.pecas = 10,
     List<Aplicacao>? aplicacoes,
+    Map<String, int>? grade,
     this.prazo,
     this.liberadoEm,
     this.prioridade = 2,
@@ -262,6 +344,7 @@ class Pedido implements Doc {
     required this.criadoEm,
     this.concluidoEm,
   })  : aplicacoes = aplicacoes ?? [],
+        grade = grade ?? {},
         etapasPuladas = etapasPuladas ?? [],
         materiais = materiais ?? [],
         marcos = marcos ?? [];
@@ -279,6 +362,7 @@ class Pedido implements Doc {
         descricao: toS(j['descricao']),
         pecas: toI(j['pecas']),
         aplicacoes: toListMap(j['aplicacoes']).map(Aplicacao.fromJson).toList(),
+        grade: {if (j['grade'] is Map) for (final t in kTamanhos) if (toI(j['grade'][t]) > 0) t: toI(j['grade'][t])},
         prazo: toSn(j['prazo']),
         liberadoEm: toSn(j['liberadoEm']),
         prioridade: toI(j['prioridade'], 2),
@@ -303,6 +387,7 @@ class Pedido implements Doc {
         'descricao': descricao,
         'pecas': pecas,
         'aplicacoes': aplicacoes.map((a) => a.toJson()).toList(),
+        if (grade.isNotEmpty) 'grade': {...grade},
         'prazo': prazo,
         'liberadoEm': liberadoEm,
         'prioridade': prioridade,

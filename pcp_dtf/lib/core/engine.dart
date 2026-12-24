@@ -6,6 +6,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'models.dart';
+import 'montagem.dart';
 import 'util.dart';
 
 const double _eps = 1e-9;
@@ -94,13 +95,15 @@ class Demanda {
   const Demanda(this.areaCm2, this.metrosFilme, this.aplicacoesTotal);
 }
 
-/// Área, metros de filme (com perda) e nº total de aplicações de um pedido.
+/// Área, metros de filme e nº total de aplicações de um pedido.
+/// Os metros são os da montagem de verdade. Só quando ela não fecha (estampa sem tamanho ou que não cabe no filme)
+/// vale a estimativa por área com perda.
 Demanda demanda(Pedido p, Config config) {
   final pecas = p.pecas;
   final soma = p.aplicacoes.fold<double>(0, (s, a) => s + a.larguraCm * a.alturaCm);
   final area = pecas * soma;
   final largura = config.filme.larguraUtilCm > 0 ? config.filme.larguraUtilCm : 58;
-  final metros = r2(area / (largura * 100) * (1 + config.filme.perdaPct / 100));
+  final metros = metrosMontagem(p, config) ?? r2(area / (largura * 100) * (1 + config.filme.perdaPct / 100));
   return Demanda(area, metros, pecas * p.aplicacoes.length);
 }
 
@@ -512,7 +515,11 @@ ResultadoProgramacao programar(Estado e, int agora) {
   for (final p in ordemPedidos(e.pedidos)) {
     if (!p.ativo) continue; // concluído, cancelado ou ainda orçamento
     final puladas = p.etapasPuladas.toSet();
-    final fixasDoPedido = {for (final f in fixas.where((f) => f.pedidoId == p.id)) f.etapaId: f};
+    // a mesma etapa pode ter mais de uma operação (reimpressão): vale a que termina por último
+    final fixasDoPedido = <String, Op>{};
+    for (final f in fixas.where((f) => f.pedidoId == p.id)) {
+      if (f.fim >= (fixasDoPedido[f.etapaId]?.fim ?? f.fim)) fixasDoPedido[f.etapaId] = f;
+    }
     final liberado = parseYmd(p.liberadoEm);
     int? prevFim;
     for (var i = 0; i < etapas.length; i++) {
@@ -703,7 +710,7 @@ List<Conflito> validar(Estado e) {
     porPed.putIfAbsent(op.pedidoId, () => []).add(op);
   }
   porPed.forEach((_, lista) {
-    lista.sort((a, b) => a.seq.compareTo(b.seq));
+    lista.sort((a, b) => a.seq != b.seq ? a.seq.compareTo(b.seq) : a.inicio.compareTo(b.inicio));
     int? maxFim;
     Op? anterior;
     for (final op in lista) {

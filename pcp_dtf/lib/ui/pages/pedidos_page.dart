@@ -201,6 +201,22 @@ class _PedidoFormState extends State<PedidoForm> {
     if (s.salvarPedido(d)) Navigator.pop(context);
   }
 
+  /// O produto troca os tamanhos; a arte que já estava no mesmo local continua.
+  void _usarProduto(Produto novo, Produto? atual) {
+    final antes = [...d.aplicacoes];
+    novo.aplicarEm(d, atual);
+    for (final a in d.aplicacoes) {
+      final v = antes.where((x) => x.artePath != null && x.local == a.local).firstOrNull;
+      if (v == null) continue;
+      antes.remove(v);
+      a
+        ..artePath = v.artePath
+        ..pxLargura = v.pxLargura
+        ..pxAltura = v.pxAltura;
+    }
+    _k++;
+  }
+
   Widget _campoProduto() {
     final lista = s.produtos.where((x) => x.ativo || x.id == d.produtoId).toList();
     final atual = s.produto(d.produtoId);
@@ -220,8 +236,7 @@ class _PedidoFormState extends State<PedidoForm> {
                 d.produtoId = null;
                 return;
               }
-              novo.aplicarEm(d, atual);
-              _k++;
+              _usarProduto(novo, atual);
             }),
           ),
         ),
@@ -231,10 +246,7 @@ class _PedidoFormState extends State<PedidoForm> {
           onPressed: () async {
             final novo = await abrirProduto(context, s, null);
             if (novo != null) {
-              setState(() {
-                novo.aplicarEm(d, atual);
-                _k++;
-              });
+              setState(() => _usarProduto(novo, atual));
             }
           },
         ),
@@ -310,6 +322,8 @@ class _PedidoFormState extends State<PedidoForm> {
                   })),
           CampoEscolha<int>(rotulo: 'Prioridade', valor: d.prioridade, opcoes: kPrioridade, onChanged: (v) => setState(() => d.prioridade = v ?? 2)),
         ]),
+        if (d.grade.isNotEmpty && d.pecas > 0 && d.grade.values.fold(0, (s, n) => s + n) != d.pecas)
+          Aviso.texto('Os tamanhos deste pedido somam ${d.grade.values.fold(0, (s, n) => s + n)} peças. Com outra quantidade, todas saem na largura do pedido, sem reduzir em PP e P.', tipo: 'warn'),
         CampoTexto(key: ValueKey('desc$_k'), rotulo: 'Descrição', valor: d.descricao, dica: 'Ex.: camiseta preta uniforme', onChanged: (v) => d.descricao = v),
         Grupo('Aplicações (por peça)', children: [
           for (var i = 0; i < d.aplicacoes.length; i++)

@@ -4,6 +4,7 @@ App de planejamento e controle da produção de uma estamparia DTF, para **celul
 
 - **Programação por máquina** com gráfico **Gantt** (1 operador, Epson SureColor T3170 de bobina 60 cm adaptada para DTF, 2 prensas): programa sozinho e deixa arrastar barras para mudar horário ou máquina (no celular: segure e arraste).
 - **Pedidos**, **tempos editáveis** por etapa e por máquina, turno e pausas.
+- **Montagem do filme**: junta os pedidos aprovados numa tira de 58 cm úteis, mostra a diferença antes de aplicar, gera os PNG para o RIP e conta a separação por pedido.
 - **Estoque** (estampas prontas, camisetas, bonés, insumos): entradas, saídas, ajustes, reservas por pedido e baixa automática ao concluir.
 - **Produtos**: catálogo do que vocês vendem (peça base do estoque, estampas, etapas, preço e preço para 50+ peças, custo e sobra por peça). No pedido, escolher o produto já preenche tudo e o preço de venda.
 - **Clientes** PF/PJ com CPF/CNPJ validados (inclui CNPJ com letras), razão social, contato, WhatsApp e aniversário.
@@ -48,16 +49,31 @@ flutter run --dart-define=SUPABASE_URL=https://SEU-PROJETO.supabase.co --dart-de
 Abra o **SQL Editor** do projeto, cole de novo o arquivo [`supabase/schema.sql`](supabase/schema.sql) inteiro e clique em **Run**. Pode rodar de novo sem problema: os dados e usuários ficam como estão.
 Para conferir, veja em **Storage** se apareceu o bucket `mockups`, marcado como privado. Quem está logado lê os arquivos; só os sócios gravam. A tabela `mockups` (tem o preço do orçamento) só os sócios veem.
 
+**Já tinha o banco antes da aba Montagem?** O `schema.sql` ganhou a tabela `tiras`. Rode o arquivo inteiro de novo no **SQL Editor**, do mesmo jeito. Sem ela, a aba avisa que não conseguiu ler as tiras e não deixa enviar.
+O operador lê e grava as tiras (elas não têm preço); só os sócios apagam.
+
 O que cada um vê:
 
 | | Sócios | Operador |
 |---|---|---|
-| Hoje, Programação, Calendário, WIP, Buscar, Estoque | ✔ | ✔ |
+| Hoje, Programação, Calendário, WIP, Buscar, Estoque, Montagem | ✔ | ✔ |
+| Montagem: anexar PNG e usar sobras com peças de estoque | ✔ | — |
 | Pedidos, Produtos, Clientes, Datas comemorativas, Financeiro, Máquinas e tempos | ✔ | — |
 
 O bloqueio vale no próprio banco (RLS): mesmo que alguém tente ler as tabelas direto, o operador não recebe clientes, datas comerciais nem dados financeiros. O preço de venda fica numa tabela separada (`fin_vendas`) por isso.
 
-## 3. Gerar o app para instalar
+## 3. Montagem do filme
+
+1. **Tira de agora:** entra todo pedido aberto que ainda não foi impresso, do prazo mais perto para o mais longe. Pedido que já foi para o RIP volta só com as estampas que faltam: as que entraram depois, as marcadas com defeito ou as que saíram com o logo antigo, se ele foi trocado. Orçamento só entra depois do **Aprovar**. Quando algo muda, a aba mostra a diferença; ela só vale depois de **Aplicar**.
+2. **SEM ARTE:** pedido feito à mão sem PNG trava o envio. Um sócio anexa o PNG, ou o pedido fica para a próxima tira.
+3. **Enviar ao RIP:** trava a tira, conclui a etapa de arte e inicia a impressão dos pedidos na programação, reencaixando as outras operações já programadas. Depois disso a tira não muda mais: os arquivos saem sempre das posições salvas, e não saem se o logo mudou ou sumiu.
+4. **Enviadas:** baixe cada pedaço pelo nome que aparece no RIP. **Falhou aqui** cria uma tira nova só do pedaço escolhido em diante e reserva o tempo dela na agenda da impressora. Se dois aparelhos enviarem ao mesmo tempo, o banco aceita só o primeiro e o outro recebe um aviso.
+5. **Separação:** com todas as tiras do pedido marcadas como impressas (as reimpressões também), as estampas contadas e nenhuma faltando, ele segue sozinho para a prensa. **Defeito** tira a estampa estragada da conta e a põe na próxima tira.
+
+**Formato de saída** (em Máquinas e tempos, sem mexer no código): DPI, tamanho máximo do pedaço, cor da faixa entre pedidos, espelhar e começo do nome do arquivo. O arquivo não tem meio-transparência: abaixo de 50% o ponto some, acima sai cheio. Assim o RIP não põe branco sob a borda; em troca, sombra suave e degradê que some no fundo ficam com corte seco, e a prévia já mostra assim. O padrão é PNG de 300 DPI com fundo transparente e pedaços de até 1 m. Ajuste quando souber como o RIP da T3170 recebe o branco. A mudança vale para as próximas tiras; as enviadas guardam o formato delas.
+Ali também ficam a folga entre artes (10 mm, mínimo 6) e a largura máxima da estampa de M a XG (28,5 cm).
+
+## 4. Gerar o app para instalar
 
 ```bash
 # variáveis usadas abaixo
@@ -70,7 +86,7 @@ flutter build macos $D        # Mac (rodar num Mac)
 flutter build ipa $D          # iPhone (precisa de Mac e conta de desenvolvedor Apple)
 ```
 
-## 4. Marca (nome, cores, fontes e logo)
+## 5. Marca (nome, cores, fontes e logo)
 
 Ainda não definidos. Para trocar:
 
@@ -99,7 +115,7 @@ flutter_launcher_icons:
   macos: { generate: true }
 ```
 
-## 5. Como o app está organizado
+## 6. Como o app está organizado
 
 ```
 lib/
@@ -109,6 +125,12 @@ lib/
   main.dart               início do app
   core/                   regras de negócio, sem tela (testadas em test/)
     engine.dart           programação automática (blocos de 5 min, máquinas, atenção do operador, turno)
+    montagem.dart         montagem do filme: itens, blocos, tira, pedaços, separação e histórico
+    filme_png.dart        PNG de cada pedaço da tira, linha a linha
+    compressor.dart       compressão do PNG (do sistema ou do navegador)
+    sha256.dart           confere se o arquivo de um logo mudou
+    mockup.dart           camiseta, logo, DPI e orçamento
+    logo_proc.dart        fundo, limpeza e recorte do logo
     estoque.dart          saldos, reservas, faltas e baixa por pedido
     financeiro_calc.dart  custo, preço sugerido, lucro e retorno do investimento
     datas_comerciais.dart datas de Boituva e região, datas móveis (Páscoa, Dia das Mães...)
@@ -118,6 +140,7 @@ lib/
     models.dart           modelos de dados
   data/repo.dart          Supabase (nuvem) ou armazenamento local (demonstração)
   state/app_state.dart    estado do app e ações (programar, iniciar/concluir etapa...)
+  state/montagem_state.dart  ações da montagem (aplicar, enviar, gerar, separar...)
   ui/                     telas
 supabase/schema.sql       tabelas e regras de acesso do banco
 ```

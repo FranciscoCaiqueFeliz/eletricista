@@ -13,6 +13,7 @@ import 'pages/financeiro_page.dart';
 import 'pages/hoje_page.dart';
 import 'pages/maquinas_page.dart';
 import 'pages/mockup_page.dart';
+import 'pages/montagem_page.dart';
 import 'pages/pedidos_page.dart';
 import 'pages/produtos_page.dart';
 import 'pages/programacao_page.dart';
@@ -33,6 +34,7 @@ final List<Aba> kAbas = [
   Aba('programacao', 'Programação', Icons.view_timeline, () => const ProgramacaoPage()),
   Aba('calendario', 'Calendário', Icons.event, () => const CalendarioPage()),
   Aba('wip', 'WIP', Icons.view_kanban, () => const WipPage()),
+  Aba('montagem', 'Montagem', Icons.auto_awesome_mosaic, () => const MontagemPage()),
   Aba('buscar', 'Buscar', Icons.search, () => const BuscarPage()),
   Aba('pedidos', 'Pedidos', Icons.receipt_long, () => const PedidosPage(), soSocios: true),
   Aba('mockup', 'Mockup', Icons.dry_cleaning, () => const MockupPage(), soSocios: true),
@@ -166,6 +168,7 @@ class _AppShellState extends State<AppShell> {
         body: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           NavigationRail(
             minExtendedWidth: 230,
+            scrollable: true, // com todas as abas dos sócios não cabe em tela baixa
             extended: MediaQuery.sizeOf(context).width >= 1200,
             selectedIndex: idx,
             labelType: MediaQuery.sizeOf(context).width >= 1200 ? NavigationRailLabelType.none : NavigationRailLabelType.all,
@@ -179,7 +182,7 @@ class _AppShellState extends State<AppShell> {
     }
 
     // celular: 4 principais + Mais
-    final principais = s.socio ? ['programacao', 'hoje', 'pedidos', 'wip'] : ['hoje', 'programacao', 'wip', 'estoque'];
+    final principais = s.socio ? ['programacao', 'hoje', 'pedidos', 'wip'] : ['hoje', 'programacao', 'wip', 'montagem'];
     final barra = principais.map((id) => abas.firstWhere((a) => a.id == id)).toList();
     final bi = barra.indexWhere((a) => a.id == atual);
     return Scaffold(

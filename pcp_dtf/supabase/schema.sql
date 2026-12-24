@@ -4,7 +4,7 @@
 -- Cada coleção do app é uma tabela (id text, data jsonb, updated_at).
 -- Quem pode o quê:
 --   * sócios (perfis.papel = 'socio'): tudo;
---   * operador: lê e grava a produção (pedidos, operações, estoque, marcos);
+--   * operador: lê e grava a produção (pedidos, operações, estoque, marcos e tiras do filme);
 --     só lê máquinas, etapas, turno e operadores; NÃO vê produtos e mockups (têm preço), clientes, datas comerciais nem o financeiro.
 
 -- ------------------------------------------------------------------ perfis
@@ -31,7 +31,7 @@ create policy perfis_socios on public.perfis for all to authenticated
 do $$
 declare
   t text;
-  producao text[] := array['pedidos', 'ops', 'itens_estoque', 'movimentos', 'marcos'];
+  producao text[] := array['pedidos', 'ops', 'itens_estoque', 'movimentos', 'marcos', 'tiras'];
   cadastro text[] := array['config', 'operadores', 'maquinas', 'etapas'];
   restritas text[] := array['produtos', 'clientes', 'datas_comerciais', 'fin_despesas', 'fin_vendas', 'fin_custos', 'fin_config', 'mockups'];
 begin
@@ -86,7 +86,7 @@ begin
 end $$;
 
 -- ------------------------------------------------------------------ arquivos dos mockups (Storage)
--- Bucket privado com os logos e as prévias. Quem está logado lê; só sócios gravam, trocam e apagam.
+-- Bucket privado com os logos, as artes dos pedidos e das peças de estoque e as prévias. Quem está logado lê; só sócios gravam, trocam e apagam.
 insert into storage.buckets (id, name, public) values ('mockups', 'mockups', false)
 on conflict (id) do update set public = false;
 

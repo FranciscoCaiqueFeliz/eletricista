@@ -33,9 +33,10 @@ CorCamiseta corCamiseta(String id) => kCoresCamiseta.firstWhere((c) => c.id == i
 
 const kTamanhos = ['PP', 'P', 'M', 'G', 'GG', 'XG'];
 
-/// Maior largura de logo que cabe bem em cada tamanho. Valores aproximados, a confirmar com o Francisco
-/// medindo as camisetas de verdade.
-const kLarguraMaxLogoCm = {'PP': 24.0, 'P': 26.0, 'M': 30.0, 'G': 30.0, 'GG': 30.0, 'XG': 30.0};
+/// Maior largura de logo que cabe bem em cada tamanho, usada pelo orçamento e pela montagem do filme
+/// (sempre por AjustesMontagem.maxCm: M a XG podem mudar nos ajustes). M a XG: 28,5 cm, decidido pelo Francisco;
+/// assim cabem duas lado a lado no filme.
+const kLarguraMaxLogoCm = {'PP': 24.0, 'P': 26.0, 'M': 28.5, 'G': 28.5, 'GG': 28.5, 'XG': 28.5};
 const kCamisetaLarguraCm = 52.0, kCamisetaAlturaCm = 72.0; // M
 
 class AreaImpressao {
@@ -297,7 +298,11 @@ Pedido pedidoDoMockup(Mockup m,
       clienteId: clienteId,
       descricao: ['Camiseta ${corCamiseta(m.corId).nome.toLowerCase()}', for (final t in kTamanhos) if ((m.grade[t] ?? 0) > 0) '${m.grade[t]} $t'].join(' · '),
       pecas: m.pecas,
-      aplicacoes: [for (final l in m.logos) Aplicacao(kNomeFace[l.face]!, r1(l.larguraCm), r1(l.alturaCm))],
+      aplicacoes: [
+        for (final l in m.logos)
+          Aplicacao(kNomeFace[l.face]!, r1(l.larguraCm), r1(l.alturaCm), artePath: l.tratadoPath, pxLargura: l.pxLargura, pxAltura: l.pxAltura)
+      ],
+      grade: {...m.grade},
       prazo: prazo,
       status: 'orcamento',
       deMockup: true,
@@ -319,7 +324,7 @@ Orcamento orcar(FinCtx f, Mockup m, {double? precoUnit}) {
   final (mn, mx) = faixaMercado(f.pr, n);
   if (n <= 0) {
     return Orcamento(pecas: 0, metrosFilme: 0, minutosImpressao: 0, minutosTotal: 0, custoTotal: 0, precoSugeridoUnit: 0, precoUnit: max(0, precoUnit ?? m.precoUnit), total: 0,
-        mercadoMin: mn, mercadoMax: mx, lucro: 0, temFaixa: !m.clienteTrazPeca, foraDaFaixa: false, avisos: ['Escolha a quantidade de peças.', ..._avisosLogo(m)]);
+        mercadoMin: mn, mercadoMax: mx, lucro: 0, temFaixa: !m.clienteTrazPeca, foraDaFaixa: false, avisos: ['Escolha a quantidade de peças.', ..._avisosLogo(m, f.e.config)]);
   }
   final c = calcular(f, p), sugerido = r2(c.precoUnit);
   final preco = (precoUnit ?? 0) > 0 ? precoUnit! : m.precoUnit > 0 ? m.precoUnit : sugerido;
@@ -343,17 +348,17 @@ Orcamento orcar(FinCtx f, Mockup m, {double? precoUnit}) {
       if (preco <= 0) 'Defina o preço por peça.',
       if (preco > 0 && r.lucro < 0) 'Preço abaixo do custo: prejuízo de ${brl(-r.lucro)}.',
       if (preco > 0 && fora) 'Preço ${preco < mn ? 'abaixo' : 'acima'} da faixa de mercado (${brl(mn)} a ${brl(mx)}).',
-      ..._avisosLogo(m),
+      ..._avisosLogo(m, f.e.config),
       for (final it in c.semCusto) '${it.nome} está sem custo cadastrado.',
     ],
   );
 }
 
-List<String> _avisosLogo(Mockup m) {
+List<String> _avisosLogo(Mockup m, Config c) {
   final out = <String>[if (m.logos.isEmpty) 'Nenhum logo na camiseta.'];
   for (final l in m.logos) {
     final onde = l.face == Face.frente ? 'da frente' : 'das costas';
-    final apertado = [for (final t in kTamanhos) if ((m.grade[t] ?? 0) > 0 && l.larguraCm > kLarguraMaxLogoCm[t]! + 1e-6) t];
+    final apertado = [for (final t in kTamanhos) if ((m.grade[t] ?? 0) > 0 && l.larguraCm > c.montagem.maxCm(t) + 1e-6) t];
     if (apertado.isNotEmpty) out.add('Logo $onde (${nf(l.larguraCm, 1)} cm) pode não caber em ${_lista(apertado)}.');
     if (l.pxLargura > 0 && l.larguraCm > 0 && nivelDpi(l.dpi) == NivelDpi.baixo) {
       out.add('Logo $onde com ${l.dpi.round()} DPI: pode sair borrado. Máximo recomendado: ${nf(l.maximoRecomendadoCm, 1)} cm. Reduza ou peça um arquivo maior.');

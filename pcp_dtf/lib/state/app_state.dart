@@ -1,17 +1,25 @@
 // Estado do app: dados vindos do banco (em tempo real), quem está logado e as ações principais.
 import 'dart:async';
+import 'dart:convert';
+import 'dart:math' show max, min;
 
 import 'package:flutter/foundation.dart';
+import 'package:image/image.dart' as img;
 
 import '../core/engine.dart' as eng;
 import '../core/estoque.dart' as est;
+import '../core/filme_png.dart';
 import '../core/financeiro_calc.dart';
 import '../core/frases.dart';
 import '../core/logo_proc.dart';
 import '../core/mockup.dart';
 import '../core/models.dart';
+import '../core/montagem.dart';
+import '../core/sha256.dart';
 import '../core/util.dart';
 import '../data/repo.dart';
+
+part 'montagem_state.dart';
 
 class Contexto {
   final Map<String, int> atrasa; // pedidoId -> fim previsto (quando passa do prazo)
@@ -60,6 +68,7 @@ class AppState extends ChangeNotifier {
     _cache.clear();
     _origens.clear();
     _pequenas.clear();
+    _artes.clear();
     _subidos.clear();
     resultado = null;
     if (usuario == null) {
@@ -69,7 +78,8 @@ class AppState extends ChangeNotifier {
     final cols = [...Col.todas, if (socio) ...Col.restritas];
     for (final c in cols) {
       _subs.add(repo.ouvir(c).listen((m) {
-        _raw[c] = m;
+        // tira ainda gravando: o eco de uma gravação anterior não pode voltar o contador na tela
+        _raw[c] = c == Col.tiras && _confirmada.isNotEmpty ? {...m, for (final id in _confirmada.keys) id: ?_raw[c]?[id]} : m;
         carregado.add(c);
         _lidas.add(c);
         _mudou();
@@ -122,6 +132,7 @@ class AppState extends ChangeNotifier {
   List<ItemEstoque> get itensEstoque => _lista(Col.itensEstoque, ItemEstoque.fromJson);
   List<Movimento> get movimentos => _lista(Col.movimentos, Movimento.fromJson);
   List<Marco> get marcos => _lista(Col.marcos, Marco.fromJson);
+  List<Tira> get tiras => _lista(Col.tiras, Tira.fromJson);
   List<Cliente> get clientes => _lista(Col.clientes, Cliente.fromJson);
   List<Produto> get produtos => _lista(Col.produtos, Produto.fromJson)..sort((a, b) => semAcento(a.nome).compareTo(semAcento(b.nome)));
   Produto? produto(String? id) => id == null ? null : produtos.where((x) => x.id == id).firstOrNull;
@@ -173,7 +184,7 @@ class AppState extends ChangeNotifier {
 
   String nomeOp(Op o) {
     final p = ped(o.pedidoId), et = etp(o.etapaId);
-    return '${p?.codigo ?? '?'} · ${et?.nome ?? o.etapaId} · ${p?.cliente ?? ''}';
+    return '${p?.codigo ?? '?'} · ${et?.nome ?? o.etapaId}${switch (reimpressaoDaOp(o)) { (final t, _) => ' (tira ${t.codigo})', null => '' }} · ${p?.cliente ?? ''}';
   }
 
   /// Atrasos, faltas de material e fim previsto dos pedidos em aberto.
@@ -272,8 +283,14 @@ class AppState extends ChangeNotifier {
   int? resultadoQuando;
   String? ultimoMov;
 
-  void programar([String? msg]) {
-    final r = eng.programar(estado, agoraMs());
+  void programar([String? msg]) => _programar(estado, msg);
+
+  void _programar(eng.Estado e, [String? msg]) {
+    final agora = agoraMs(), passou = _jaPassouNaTira(agora);
+    final r = eng.programar(e.comOps([for (final o in ops) passou.contains(o.id) ? (o.copy()..status = 'concluida') : o]), agora);
+    for (final o in r.ops) {
+      if (passou.contains(o.id)) o.status = 'em_andamento';
+    }
     final ids = r.ops.map((o) => o.id).toSet();
     final atuais = {for (final o in ops) o.id: o};
     for (final o in r.ops) {
@@ -305,7 +322,7 @@ class AppState extends ChangeNotifier {
       final m = maq(maquinaId);
       if (m != null && m.tipo == o.recursoTipo) {
         if (m.id != o.maquinaId && p != null && et != null) {
-          o.duracaoMin = eng.duracaoEtapa(p, et, m, config);
+          o.duracaoMin = switch (reimpressaoDaOp(o)) { (_, final b) => _minutosDoBloco(b, m), null => eng.duracaoEtapa(p, et, m, config) };
           o.cargaOperador = et.cargaOperador ?? m.cargaOperador;
         }
         o.maquinaId = m.id;
@@ -359,17 +376,22 @@ class AppState extends ChangeNotifier {
     final p = ped(o0.pedidoId);
     var msg = 'Concluído: ${nomeOp(o0)}. ${frase('concluir', nomeOperador, now % 9)}';
     if (p != null && opsDoPedido(p.id).every((x) => x.status == 'concluida')) {
-      final pc = p.copy()
-        ..status = 'concluido'
-        ..concluidoEm = now;
-      put(Col.pedidos, pc);
-      final movs = est.baixarPedido(estado, p.id, now);
-      for (final m in movs) {
-        put(Col.movimentos, m);
-      }
-      msg = 'Pedido ${p.codigo} pronto.${movs.isNotEmpty ? ' Estoque baixado (${movs.length} itens).' : ''} ${frase('pedido', nomeOperador, now % 7)}';
+      final falta = faltamNoFilme(p.id);
+      msg = falta == 0 ? _concluirPedido(p, now) : '${p.codigo} continua aberto: ${falta == 1 ? 'falta 1 estampa' : 'faltam $falta estampas'} para imprimir na Montagem.';
     }
     toast(msg);
+  }
+
+  /// Fecha o pedido, baixa o estoque e devolve o que dizer.
+  String _concluirPedido(Pedido p, int now) {
+    put(Col.pedidos, p.copy()
+      ..status = 'concluido'
+      ..concluidoEm = now);
+    final movs = est.baixarPedido(estado, p.id, now);
+    for (final m in movs) {
+      put(Col.movimentos, m);
+    }
+    return 'Pedido ${p.codigo} pronto.${movs.isNotEmpty ? ' Estoque baixado (${movs.length} itens).' : ''} ${frase('pedido', nomeOperador, now % 7)}';
   }
 
   /// Progresso parcial (peças feitas) de uma operação em andamento.
@@ -406,6 +428,7 @@ class AppState extends ChangeNotifier {
             antigo.prioridade != d.prioridade ||
             antigo.prazo != d.prazo);
     put(Col.pedidos, d);
+    if (antigo != null && _jaFoi(d.id)) unawaited(_avancar([d.id])); // diminuiu para o que já está separado
     final prod = produto(d.produtoId);
     if (socio && d.status != 'orcamento' && prod != null && prod.precoPara(d.pecas) > 0 && !finVendas.any((v) => v.id == d.id)) {
       put(Col.finVendas, FinVenda(id: d.id, precoUnit: prod.precoPara(d.pecas)));
@@ -421,7 +444,7 @@ class AppState extends ChangeNotifier {
       return null;
     }
     return Pedido.fromJson(
-        {...p.toJson(), 'id': uid('p'), 'codigo': proxCodigo(), 'status': 'novo', 'deMockup': false, 'aprovado': false, 'criadoEm': agoraMs(), 'concluidoEm': null});
+        {...(_comArteDoMockup(p) ?? p).toJson(), 'id': uid('p'), 'codigo': proxCodigo(), 'status': 'novo', 'deMockup': false, 'aprovado': false, 'criadoEm': agoraMs(), 'concluidoEm': null});
   }
 
   /// Cancelado volta para 'novo'; orçamento recusado volta para 'orcamento'.
@@ -448,7 +471,9 @@ class AppState extends ChangeNotifier {
     for (final o in opsDoPedido(id).toList()) {
       del(Col.ops, o.id);
     }
-    del(Col.pedidos, id);
+    _aplicarLocal(Col.pedidos, id, null);
+    final artes = {for (final a in p.aplicacoes) ?a.artePath};
+    repo.apagar(Col.pedidos, id).then((_) => socio ? _apagarSemUso(artes) : null, onError: (Object e) => toast('Não foi possível apagar agora. $e'));
     if (socio && finVendas.any((v) => v.id == id)) del(Col.finVendas, id);
     if (socio && (p.deMockup || mockup(id) != null)) _excluirMockup(id);
     toast('Pedido ${p.codigo} excluído.');
@@ -459,10 +484,10 @@ class AppState extends ChangeNotifier {
 
   // Últimos arquivos usados, para não baixar de novo a cada ajuste: original e cópia pequena, pelo caminho.
   final Map<String, Future<Uint8List?>> _origens = {}, _pequenas = {};
-  Future<Uint8List?> _ultimos(Map<String, Future<Uint8List?>> m, String k, Future<Uint8List?> Function() f) {
+  Future<Uint8List?> _ultimos(Map<String, Future<Uint8List?>> m, String k, Future<Uint8List?> Function() f, [int guarda = 2]) {
     final v = m.remove(k) ?? f();
     m[k] = v; // volta para o fim da fila
-    while (m.length > 2) {
+    while (m.length > guarda) {
       m.remove(m.keys.first);
     }
     void tira() => identical(m[k], v) ? m.remove(k) : null;
@@ -527,7 +552,7 @@ class AppState extends ChangeNotifier {
     return (png: r.png, bordaClara: r.bordaClara);
   }
 
-  // ---------- arquivos: só apaga o que nenhum mockup salvo usa
+  // ---------- arquivos: só apaga o que nenhum mockup, pedido, tira ou peça de estoque usa
   final Map<String, Set<String>> _subidos = {}; // mockup -> arquivos enviados nesta sessão
 
   Future<String> _subir(String mockupId, String nome, String ext, Uint8List b) async {
@@ -551,8 +576,13 @@ class AppState extends ChangeNotifier {
 
   /// Falhar aqui não atrapalha ninguém: sobra um arquivo sem uso.
   Future<void> _apagarSemUso(Set<String> paths) async {
-    if (!leu(Col.mockups)) return; // sem a lista não dá para saber o que está em uso
-    final emUso = {for (final m in mockups) ..._arquivosDe(m)};
+    if (![Col.mockups, Col.pedidos, Col.tiras, Col.config].every(leu)) return; // sem as listas não dá para saber o que está em uso
+    final emUso = {
+      for (final m in mockups) ..._arquivosDe(m),
+      for (final p in pedidos) if (!p.orcamentoPendente) for (final a in p.aplicacoes) ?a.artePath, // no orçamento vale o mockup
+      for (final t in tiras) for (final b in t.blocos) for (final i in b.itens) ?i.artePath,
+      for (final e in config.montagem.estoque) ?e.artePath,
+    };
     final sai = paths.difference(emUso).toList();
     if (sai.isEmpty) return;
     for (final s in _subidos.values) {
@@ -670,9 +700,13 @@ class AppState extends ChangeNotifier {
     }
     // venda que sobrou de uma aprovação pela metade: vale o preço de agora
     final venda = FinVenda.fromJson({...?_raw[Col.finVendas]?[id], 'id': id, 'precoUnit': preco});
+    // orçamento salvo antes da montagem não tem a arte nem a grade no pedido
+    final doMockup = pedidoDoMockup(m, codigo: p.codigo, criadoEm: p.criadoEm);
     final novo = p.copy()
       ..status = 'novo'
-      ..aprovado = true;
+      ..aprovado = true
+      ..aplicacoes = doMockup.aplicacoes
+      ..grade = doMockup.grade;
     _aprovando.add(id);
     try {
       for (final (c, d) in <(String, Doc)>[(Col.finVendas, venda), (Col.pedidos, novo)]) {
@@ -702,6 +736,13 @@ class AppState extends ChangeNotifier {
   void reabrirOrcamento(String id) {
     if (ped(id)?.orcamentoRecusado ?? false) reabrirPedido(id);
   }
+
+  // ---------------------------------------------------------------- montagem do filme (ações em montagem_state.dart)
+  Tira? tira(String? id) => id == null ? null : tiras.where((t) => t.id == id).firstOrNull;
+  final Map<String, Future<Uint8List?>> _artes = {}; // últimos logos baixados
+  bool _enviando = false; // contra toque duplo
+  Future<void> _gravandoTira = Future.value(); // uma gravação por vez, para o contador não voltar
+  final Map<String, ({int naFila, Map<String, dynamic>? doc})> _confirmada = {}; // tira como o banco tem, enquanto grava
 
   Future<void> sair() => repo.sair();
 }
